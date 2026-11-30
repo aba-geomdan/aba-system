@@ -8556,23 +8556,6 @@ export default function App() {
     try { localStorage.setItem(activeKeyFor(currentUser.name), activeChildId); } catch (e) {}
   }, [loaded, currentUser, activeChildId]);
 
-  // ★ [신규] 아카이브 후보 — 종결 후 3개월(=약 92일) 이상 지나고 아직 아카이브 안 된 아동
-  const archiveCandidates = useMemo(() => {
-    const now = new Date();
-    const threshold = 90; // 3개월 기준 (90일)
-    return liveChildren(children).filter(c => {      // ★ [59-6] 삭제된 아동은 후보에서 제외
-      if (c.info?.archivedAt) return false;          // 이미 아카이브됨
-      const endDate = c.info?.finalEndDate;
-      if (!endDate) return false;                     // 종결되지 않음
-      const end = new Date(endDate);
-      if (isNaN(end.getTime())) return false;
-      const daysSince = daysSinceLocal(endDate) ?? 0;   // ★ [날짜-한국시간] 달력 날짜로 센다 (아침 9시 전 하루 적게 세던 것)
-      return daysSince >= threshold;
-    });
-  }, [children]);
-
-  // ★ [신규] 아카이브 후보 알림 모달
-  const [showArchiveCandidates, setShowArchiveCandidates] = useState(false);
 
   useEffect(() => {
     if (currentUser?.role !== "teacher") return;
@@ -12102,15 +12085,7 @@ export default function App() {
                 👥 선생님 관리
               </button>
             )}
-            {/* ★ [신규] 관리자만 — 아카이브 후보 알림 (종결 후 3개월 지난 아동) */}
-            {currentUser?.role === "admin" && archiveCandidates.length > 0 && (
-              <button
-                style={{ ...BS, borderColor: "#f59e0b", color: "#92400e", background: "#fff8e1", fontWeight: 600, position: "relative" }}
-                onClick={() => setShowArchiveCandidates(true)}
-                title={`종결 후 3개월 이상 지난 아동 ${archiveCandidates.length}명 — 보관함으로 이동할 수 있습니다` /* ★ [4차 S3] */}>
-                🗄️ 보관 후보 {archiveCandidates.length}명
-              </button>
-            )}
+            {/* ★ [보관 후보 뺌] 종결한 아이는 이미 목록에서 빠지므로 3개월 뒤 보관 후보 버튼은 뺌 */}
             {currentUser?.role === "admin" && (
               <div style={{ position: "relative" }}>
                 <button
@@ -15799,78 +15774,6 @@ export default function App() {
                 onClick={() => setAssignOwnerDialog(null)}
                 style={{ padding: "8px 18px", border: "1.5px solid #ddd", background: "#fff", color: "#666", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
                 취소
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ═══ [신규] 아카이브 후보 모달 (관리자만) ═══ */}
-      {showArchiveCandidates && (
-        <div
-          onClick={() => setShowArchiveCandidates(false)}
-          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, padding: 16 }}>
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: "#fff", borderRadius: 14, maxWidth: 560, width: "100%", maxHeight: "85vh", overflow: "auto", padding: "22px 24px", boxShadow: "0 8px 32px rgba(0,0,0,0.2)", border: "2px solid #f59e0b" }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: "#92400e", marginBottom: 6, display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: 18 }}>🗄️</span>
-              <span>보관 후보 아동 ({archiveCandidates.length}명)</span>
-            </div>
-            <div style={{ fontSize: 11.5, color: "#666", marginBottom: 14, lineHeight: 1.6, padding: "8px 10px", background: "#fff8e1", borderRadius: 6 }}>
-              종결 후 <b>3개월 이상</b> 경과한 아동입니다. 보관함으로 이동하면 메인 목록에서 숨겨지고, 데이터는 그대로 보존됩니다.<br/>
-              "종결·보관 아동 보기" 토글로 언제든 다시 확인할 수 있습니다.{/* ★ [4차 S3] */}
-            </div>
-
-            {archiveCandidates.length === 0 ? (
-              <div style={{ padding: 24, textAlign: "center", color: "#888", fontSize: 12 }}>
-                현재 보관 후보 아동이 없습니다.
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
-                {archiveCandidates.map(c => {
-                  const endDate = c.info?.finalEndDate;
-                  const end = endDate ? new Date(endDate) : null;
-                  const daysSince = end && !isNaN(end.getTime())
-                    ? (daysSinceLocal(endDate) ?? 0)   // ★ [날짜-한국시간]
-                    : 0;
-                  return (
-                    <div key={c.id}
-                      style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 12px", border: "1px solid #ffe0b2", borderRadius: 8, background: "#fff" }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: "#333" }}>
-                          {c.info?.name || "이름 없음" /* ★ [4차 S4] */}
-                          {c.info?.ownerName && (
-                            <span style={{ fontSize: 10.5, color: "#888", fontWeight: 500, marginLeft: 6 }}>
-                              · {c.info.ownerName} 선생님 담당
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: 10.5, color: "#92400e", marginTop: 2 }}>
-                          종결일: {endDate} · <b>{daysSince}일 경과</b>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => {
-                          askConfirm(`'${c.info?.name || "이름 없음" /* ★ [4차 S4] */}' 아동을 보관함으로 이동하시겠습니까?`, () => archiveChild(c.id));
-                        }}
-                        style={{ padding: "7px 14px", border: "1.5px solid #f59e0b", background: "#fff8e1", color: "#92400e", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
-                        🗄️ 보관
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <div style={{ display: "flex", gap: 8, justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ fontSize: 10, color: "#888" }}>
-                💡 보관 후에도 "종결·보관 아동 보기"에서 복구 가능합니다
-              </div>
-              <button
-                onClick={() => setShowArchiveCandidates(false)}
-                style={{ padding: "8px 18px", border: "1.5px solid #ddd", background: "#fff", color: "#666", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
-                닫기
               </button>
             </div>
           </div>
