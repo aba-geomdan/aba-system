@@ -148,11 +148,16 @@ async function _refreshSession(refreshToken) {
   if (_refreshInFlight) return _refreshInFlight;
   _refreshInFlight = (async () => {
     try {
-      const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+      // ★ [검토5 1번] 로그인 갱신이 매달리면 모든 저장이 이것을 기다리며 멈췄다 — 25초 넘으면 실패로 끝낸다
+      // ★ [검토6 4번] 시간 초과로 끊겼으면 같은 열쇠로 바로 한 번 더 한다(서버는 이미 바꿔 줬을 수 있어,
+      //    시간이 지나 다시 쓰면 로그인이 끊길 수 있다 — 바로 다시 쓰는 것은 서버가 받아 준다)
+      const _req = () => _fetchT(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY },
         body: JSON.stringify({ refresh_token: refreshToken }),
-      });
+      }, 8000);
+      let r;
+      try { r = await _req(); } catch (e) { if (e && e.name === "AbortError") r = await _req(); else throw e; }
       if (!r.ok) { authTrace("로그인 갱신 실패: " + r.status); return null; }
       const data = await r.json();
       if (data.access_token) { _saveSession(data); authTrace("로그인 갱신 · 보관 " + (_hasLogin() ? "됨" : "안 됨")); return data; }
@@ -187,11 +192,11 @@ async function _authHeaders() {
 // ── Auth API ────────────────────────────────────────────────────
 async function abaSignIn(email, password) {
   try {
-    const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    const r = await _fetchT(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY },
       body: JSON.stringify({ email, password }),
-    });
+    }, 25000);
     const data = await r.json();
     if (!r.ok) return { error: data.error_description || data.msg || data.error || "로그인 실패" };
     _saveSession(data);
@@ -214,9 +219,9 @@ async function abaGetCurrentUser() {
   try {
     const token = await _getValidAccessToken();
     if (!token) return null;
-    const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    const r = await _fetchT(`${SUPABASE_URL}/auth/v1/user`, {
       headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": `Bearer ${token}` },
-    });
+    }, 25000);
     if (!r.ok) return null;
     return await r.json();
   } catch (e) { return null; }
@@ -269,6 +274,15 @@ async function abaAdminListUsers() {
   } catch (e) { return []; }
 }
 
+// ★ [검토4 4번] 서버 요청이 끝나지 않고 매달리면(패드 잠듦·와이파이 바뀜) 저장이 멈춘 채 남았다.
+//    한도를 넘기면 실패로 끝내 다음 저장 때 다시 하게 한다.
+let _loginBusy = false;   // ★ [검토4 8번]
+let _openPhase = true;    // ★ [검토6 8번] 처음 불러오는 동안만 true
+function _fetchT(url, opts, ms) {
+  const c = new AbortController();
+  setTimeout(() => { try { c.abort(); } catch (e) {} }, ms || 30000);
+  return fetch(url, { ...(opts || {}), signal: c.signal });
+}
 // ── 데이터 저장/조회 (aba_data — 관리자 소유 고정, 모두 공유) ─────
 window.storage = {
   // ★ [95-1] 읽기 실패는 반드시 예외로 알린다 — "키 없음"과 구분해야 한다.
@@ -289,7 +303,7 @@ window.storage = {
     const url = `${SUPABASE_URL}/rest/v1/aba_data?user_id=eq.${ABA_OWNER_ID}&key=eq.${encodeURIComponent(key)}&select=value`;
     let r;
     try {
-      r = await fetch(url, { headers });
+      r = await _fetchT(url, { headers }, _openPhase ? 180000 : 90000);   // ★ [검토6 8번] 3분은 열 때만
     } catch (e) {
       console.warn("[aba get 예외]", key, e);
       throw new Error("cloud read failed (network): " + (e && e.message ? e.message : "unknown"));
@@ -322,7 +336,7 @@ window.storage = {
     const url = `${SUPABASE_URL}/rest/v1/aba_data?user_id=eq.${ABA_OWNER_ID}&key=eq.${encodeURIComponent(key)}&select=updated_at`;
     let r;
     try {
-      r = await fetch(url, { headers });
+      r = await _fetchT(url, { headers }, 30000);
     } catch (e) {
       console.warn("[aba getStamp 예외]", key, e);
       throw new Error("cloud read failed (network): " + (e && e.message ? e.message : "unknown"));
@@ -352,12 +366,13 @@ window.storage = {
   async set(key, value /*, shared */) {
     const headers = await _authHeaders();
     let r;
+    const _sentAt = new Date().toISOString();   // ★ [2단계] 이 저장이 남긴 시각을 돌려준다
     try {
-      r = await fetch(`${SUPABASE_URL}/rest/v1/aba_data`, {
+      r = await _fetchT(`${SUPABASE_URL}/rest/v1/aba_data`, {
         method: "POST",
         headers: { ...headers, "Prefer": "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify({ user_id: ABA_OWNER_ID, key, value, updated_at: new Date().toISOString() }),
-      });
+        body: JSON.stringify({ user_id: ABA_OWNER_ID, key, value, updated_at: _sentAt }),
+      }, 90000);
     } catch (e) {
       console.warn("[aba set 예외]", key, e);
       throw new Error("cloud write failed (network): " + (e && e.message ? e.message : "unknown"));
@@ -366,7 +381,7 @@ window.storage = {
       console.warn("[aba set]", key, r.status);
       throw new Error("cloud write failed (HTTP " + r.status + ")");
     }
-    return { value };
+    return { value, updatedAt: _sentAt };
   },
 
   async delete(key /*, shared */) {
@@ -5676,6 +5691,127 @@ const LAST_SYNC_KEY = "gd-aba-v5-last-sync";
 const ACTIVE_KEY = "gd-aba-v5-active";          // (구) 사람 구분 없는 키 — 더 이상 읽지도 쓰지도 않는다
 const activeKeyFor = (userName) => "gd-aba-v5-active::" + (userName || "_");
 const FILE_KEY = "iep-data-backup";
+// ★ [1단계-두 곳 저장] 아이별 칸 이름과 이 기기의 '마지막으로 쓴 내용' 지문 보관 키
+const CHILD_ROW_PREFIX = "aba-child:";
+const ROW_SIG_KEY = "gd-aba-row-sigs-v1";
+// ★ [1단계-두 곳 저장] 아이별 칸 목록. 기존 storage.list는 실패해도 빈 목록을 돌려줘 '칸 없음'과 구분이 안 되므로,
+//    여기서는 실패하면 예외를 낸다.
+async function _listChildRowKeys() {
+  const headers = await _authHeaders();
+  const url = `${SUPABASE_URL}/rest/v1/aba_data?user_id=eq.${ABA_OWNER_ID}&select=key&key=like.${encodeURIComponent(CHILD_ROW_PREFIX)}*`;
+  const r = await _fetchT(url, { headers }, 30000);
+  if (!r.ok) throw new Error("row list failed (HTTP " + r.status + ")");
+  const rows = await r.json();
+  if (!Array.isArray(rows)) throw new Error("row list failed (bad body)");
+  return rows.map(x => x && x.key).filter(Boolean);
+}
+// ★ [2단계] 아이별 칸이 기준. 아래 함수들은 실패하면 예외를 낸다 — '없음'과 '못 읽음'을 섞지 않는다.
+const ROWS_META_KEY = "aba-child-meta";   // 전체 아이 목록 표식 — 칸이 일부만 있을 때 그것을 전체로 믿지 않게 한다(9월 사고)
+async function _rowsFetch(query, ms) {
+  const headers = await _authHeaders();
+  const r = await _fetchT(`${SUPABASE_URL}/rest/v1/aba_data?user_id=eq.${ABA_OWNER_ID}&${query}`, { headers }, ms || 90000);
+  if (!r.ok) throw new Error("rows read failed (HTTP " + r.status + ")");
+  const rows = await r.json();
+  if (!Array.isArray(rows)) throw new Error("rows read failed (bad body)");
+  return rows;
+}
+const _rowsGetAll = () => _rowsFetch(`select=key,value,updated_at&key=like.${encodeURIComponent(CHILD_ROW_PREFIX)}*`, 180000);   // ★ [검토5 8번] 열 때는 3분까지 기다린다
+const _rowsStamps = () => _rowsFetch(`select=key,updated_at&key=like.${encodeURIComponent(CHILD_ROW_PREFIX)}*`);
+const _rowsGet = (ids) => _rowsFetch(`select=key,value,updated_at&key=in.(${ids.map(id => encodeURIComponent('"' + CHILD_ROW_PREFIX + id + '"')).join(",")})`);
+// 칸 하나를 '내가 마지막으로 본 그 판'일 때만 고친다. 그사이 다른 기기가 고쳤으면 서버가 받지 않고 null을 돌려준다.
+async function _rowCas(id, body, prevStamp) { return _keyCas(CHILD_ROW_PREFIX + id, body, prevStamp); }
+async function _keyCas(key, body, prevStamp, at) {
+  const headers = await _authHeaders();
+  const now = at || new Date().toISOString();
+  const big = typeof body === "string" && body.length > 500000;
+  let r;
+  if (prevStamp) {
+    r = await _fetchT(`${SUPABASE_URL}/rest/v1/aba_data?user_id=eq.${ABA_OWNER_ID}&key=eq.${encodeURIComponent(key)}&updated_at=eq.${encodeURIComponent(prevStamp)}&select=key,updated_at`, {
+      method: "PATCH", headers: { ...headers, "Prefer": "return=representation" },
+      body: JSON.stringify({ value: body, updated_at: now }) }, big ? 90000 : 30000);
+  } else {
+    r = await _fetchT(`${SUPABASE_URL}/rest/v1/aba_data?select=key,updated_at`, {
+      method: "POST", headers: { ...headers, "Prefer": "resolution=ignore-duplicates,return=representation" },
+      body: JSON.stringify({ user_id: ABA_OWNER_ID, key, value: body, updated_at: now }) }, big ? 90000 : 30000);
+  }
+  if (!r.ok) throw new Error("row write failed (HTTP " + r.status + ")");
+  const rows = await r.json().catch(() => null);
+  if (!Array.isArray(rows)) throw new Error("row write failed (bad body)");
+  return rows.length > 0 ? (rows[0].updated_at || now) : null;
+}
+// ★ [2단계] 아동 내용 전체를 비교하기 위한 글자 (칸 순서가 달라도 같은 내용이면 같은 글자)
+const _canonCache = new WeakMap();   // ★ [검토7 2번] 같은 객체는 다시 계산하지 않는다
+function _canon(v) {
+  if (v === null || typeof v !== "object") return JSON.stringify(v === undefined ? null : v);
+  const hit = _canonCache.get(v);
+  if (hit !== undefined) return hit;
+  const r = _canonRaw(v);
+  _canonCache.set(v, r);
+  return r;
+}
+function _canonRaw(v) {
+  if (Array.isArray(v)) return "[" + v.map(_canon).join(",") + "]";
+  // 빈 기록장({}, 안이 다 비어 있는 것 포함)은 없는 것과 같게 본다 — 합치기가 빈 '지운 목록·고친 시각' 칸을 붙여도 내용은 같다
+  // ★ [검토3 7번] 안쪽을 한 번만 계산한다(예전엔 빈 칸 판정에서 한 번 더 계산해 느렸다)
+  const parts = [];
+  for (const k of Object.keys(v).sort()) {
+    const x = v[k];
+    if (x === undefined) continue;
+    const c = _canon(x);
+    if (c === "{}" && x !== null && typeof x === "object" && !Array.isArray(x)) continue;
+    parts.push(JSON.stringify(k) + ":" + c);
+  }
+  return "{" + parts.join(",") + "}";
+}
+// ★ [검토3 2번] 칸 글자 자체가 JSON으로 안 읽히는(정말 깨진) 경우만 true. 모양이 조금 다른 칸(다음 버전 앱이 쓴 것 등)은 false.
+function _rowUnreadable(r) {
+  if (!r || typeof r.value !== "string") return false;
+  try { JSON.parse(r.value); return false; } catch (e) { return true; }
+}
+// ★ [검토4 6번] 읽히지만 모양이 틀린 칸(아동 id가 안 맞음·아동이 아님·변환 실패)도 이상한 칸으로 본다.
+//    예전엔 이런 칸 하나 때문에 모든 기기가 예전 방식으로 열리고, 열린 기기는 그 아이 저장이 계속 실패했다.
+function _rowBad(r) {
+  if (_rowUnreadable(r)) return true;
+  try { const d = _parseRow(r); if (!d) return true; migrateChild(d); return false; } catch (e) { return true; }
+}
+// ★ [검토5 3번] 덮어 고쳐도 되는 칸 = 글자 자체가 깨진 칸만. 읽히는데 모양만 틀린 칸(다음 버전·다른 곳 버그)은
+//    그 안에 이 앱이 모르는 최근 기록이 있을 수 있어 덮지 않는다(그 아이가 있으면 기기는 예전 방식으로 열린다).
+// 고치기 전에 원래 글자를 따로 남긴다. 아이마다 한 번만(이미 남겨 둔 게 있으면 그대로 둔다 — 열 때마다 쌓이지 않게).
+// 원본은 '아이·시각' 이름으로 남기고, 아이마다 5개까지만(그 이상이면 고치지 않는다 — 원본 없이 덮는 일이 없게). 남겼으면 true.
+async function _backupBadRow(id, value) {
+  const v = typeof value === "string" ? value : JSON.stringify(value);
+  try {
+    const have = await _rowsFetch(`select=key&key=like.${encodeURIComponent("aba-child-broken:" + id + ":")}*`, 30000);
+    if (have.length >= 5) return false;
+    return !!(await _keyCas("aba-child-broken:" + id + ":" + Date.now(), v, null));
+  } catch (e) { return false; }
+}
+function _parseRow(r) {
+  const d = typeof r.value === "string" ? JSON.parse(r.value) : r.value;
+  if (!d || typeof d !== "object" || !d.id || r.key !== CHILD_ROW_PREFIX + d.id) return null;
+  return d;
+}
+// ★ [2단계] 아동의 회기 기록 지문 — 과제·날짜마다 저장 시각과 칸 내용
+function _dailyPrint(c) {
+  const out = [];
+  for (const g of (c && Array.isArray(c.goals) ? c.goals : [])) {
+    for (const t of (Array.isArray(g.tasks) ? g.tasks : [])) {
+      const d = t.daily || {};
+      for (const k of Object.keys(d)) {
+        const v = d[k] || {};
+        out.push(t.id + "@" + k + "@" + (v.savedAt || "") + "@" + (Array.isArray(v.trials) ? v.trials.join(",") : "") + "@" + (v.c ?? "") + "/" + (v.ic ?? ""));
+      }
+      for (const k of Object.keys(t.deletedDays || {})) out.push(t.id + "@x" + k + "@" + t.deletedDays[k]);
+    }
+  }
+  return out.sort().join("|");
+}
+function _rowSig(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36) + ":" + str.length;
+}
+
 // ★ [60-15] 클라우드 키를 한 번이라도 성공적으로 읽은 적이 있는지 표식.
 //    storage.get은 키가 없어도 예외를 던지므로, "읽기 실패"와 "아직 키가 없음"을
 //    예외만으로는 못 가른다. 표식이 없으면 최초 생성으로 보고 업로드를 허용하고,
@@ -6339,6 +6475,8 @@ const _FIELD_KEYS = [
   "reportReinfSchedule", "reportBehaviors", "domainLevelOverrides", "mediaList",
   // ★ [칸별-병합] 3단계에 새로 생긴 보고서 칸 — 빠져 있어서 두 기기를 쓰면 나중에 저장한 쪽이 통째로 덮었다.
   "reportReinfType", "reportPromptStart", "reportPromptNow", "reportNextPlans",
+  // ★ [새 2단계-검토 1번] 보고서에 넣을 메모 고르기·보고서 지문도 칸별로 — 빠져 있어 다른 기기 저장에 되돌아갔다
+  "reportMemoExcluded", "reportSectionsStamp",
 ];
 // patch에 담긴 것 중 실제로 값이 바뀐 칸만 시각을 새로 찍는다.
 // (같은 값을 다시 저장하는 경우까지 최신으로 만들면, 안 고친 쪽이 고친 쪽을 이긴다.)
@@ -6381,6 +6519,32 @@ function _stampPlain(before, patch) {
   }
   return out;
 }
+
+// ★ [2단계-새 바탕 ①] 목표·과제의 어떤 칸이든 바뀌면 고친 시각을 남긴다.
+//    예전엔 '목표 고치기' 창에서 바꾼 칸과 과제 이름만 시각을 남겨서, IEP 포함·시트 ON·상태·촉구 단계·
+//    현재 수준·과제 켜기/끄기·측정 방식·계획 시행 수·목록 단계 같은 칸은 다른 기기와 합칠 때
+//    '아동 전체에서 나중에 저장한 쪽'을 따랐다. 그래서 다른 기기가 별만 눌러도 이 설정들이 옛 값으로 돌아갈 수 있었다.
+//    이제 바뀐 칸마다 시각이 남아, 칸마다 나중에 고친 쪽이 이긴다(합치기 규칙은 이미 칸 시각을 본다).
+function _stampEdit(before, after) {
+  if (!before || !after || before === after) return after;
+  return { ...after, fieldTimes: _mergeFieldTimes(_stampPlain(before, after), after.fieldTimes) };
+}
+function _stampGoalEdits(prevGoals, nextGoals) {
+  if (nextGoals === prevGoals || _sameList(prevGoals, nextGoals)) return prevGoals;   // ★ [새 2단계-마지막 검토 2·4번] 바뀐 것 없음 — 그대로
+  if (!Array.isArray(nextGoals)) return nextGoals;
+  const pm = new Map((prevGoals || []).map(g => [g && g.id, g]));
+  return nextGoals.map(g => {
+    const pg = g && pm.get(g.id);
+    if (!pg || pg === g) return g;
+    let ng = _stampEdit(pg, g);
+    if (Array.isArray(g.tasks) && g.tasks !== pg.tasks) {
+      const pt = new Map((pg.tasks || []).map(t => [t && t.id, t]));
+      ng = { ...ng, tasks: g.tasks.map(t => { const p = t && pt.get(t.id); return (!p || p === t) ? t : _stampEdit(p, t); }) };
+    }
+    return ng;
+  });
+}
+function _sameList(a, b) { if (a === b) return true; if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
 
 // 평평한 객체를 칸 단위로 합친다 — 시각을 아는 칸은 나중 것, 모르면 이긴 쪽.
 function _mergePlain(win, lose) {
@@ -6594,6 +6758,14 @@ function _mergeFields(winner, loser) {
   // 나머지 통째 칸들
   for (const k of _FIELD_KEYS) {
     out[k] = _pickField(k, winner, loser, winner[k], loser[k]);
+  }
+  // ★ [새 2단계-검토 1번] 정보 변경 이력은 두 기기에서 각각 더한 줄을 모두 남긴다(예전엔 한쪽 것이 통째로 이겨 다른 쪽 줄이 사라졌다)
+  if (Array.isArray(winner.history) || Array.isArray(loser.history)) {
+    const seenH = new Set();
+    const allH = [...(Array.isArray(winner.history) ? winner.history : []), ...(Array.isArray(loser.history) ? loser.history : [])]
+      .filter(h => { const key = h && (h.id || (h.timestamp + "|" + h.action + "|" + h.description)); if (!h || seenH.has(key)) return false; seenH.add(key); return true; });
+    allH.sort((a, b) => String(a.timestamp || "").localeCompare(String(b.timestamp || "")) || String(a.id || "").localeCompare(String(b.id || "")) || String(a.action + "|" + a.description).localeCompare(String(b.action + "|" + b.description)));
+    out.history = allH;
   }
   return out;
 }
@@ -8643,6 +8815,8 @@ export default function App() {
       const newChildren = prev.map(c => {
         if (c.id !== targetId) return c;
         const p = typeof patch === "function" ? patch(c) : patch;
+        // ★ [새 2단계-검토] 목표 목록이 그대로면(바꿀 것 없음) 아이를 그대로 둔다 — 수정 시각만 바뀌어 괜히 올라가지 않게
+        if (p && Object.keys(p).length === 1 && "goals" in p && p.goals === c.goals) return c;
         // ★ [100-1] 어떤 칸을 고쳤는지 시각을 남긴다.
         //    예전엔 병합이 아동을 통째로 바꿔치기해서, 폰에서 소견을 쓰고
         //    컴퓨터에서 평가기간만 고쳐도 소견이 통째로 밀렸다.
@@ -8755,7 +8929,8 @@ export default function App() {
     updateActiveChild(c => ({ info: typeof updater === "function" ? updater(c.info) : updater }));
   };
   const setGoals = (updater) => {
-    updateActiveChild(c => ({ goals: typeof updater === "function" ? updater(c.goals) : updater }));
+    // ★ [2단계-새 바탕 ①] 목표를 바꾸는 모든 동작이 여기를 지나간다 — 바뀐 칸에 시각을 남긴다
+    updateActiveChild(c => ({ goals: _stampGoalEdits(c.goals, typeof updater === "function" ? updater(c.goals) : updater) }));
   };
   const setDomainLevelOverrides = (updater) => {
     updateActiveChild(c => ({ domainLevelOverrides: typeof updater === "function" ? updater(c.domainLevelOverrides || {}) : updater }));
@@ -9048,7 +9223,12 @@ export default function App() {
   //    · 합치기 전 두 기록을 통째로 백업(이 기기 + 클라우드)한다.
   //    · 합친 뒤 회기 기록 수가 (keep + from)과 정확히 같지 않으면 아무것도 바꾸지 않는다.
   const MERGE_BACKUP_PREFIX = "gd-aba-merge-backup:";
-  const mergeChildRecords = (keepId, fromId) => {
+  const mergeChildRecords = (keepId, fromId, _fresh) => {
+    // ★ [검토6 3번] 아직 옛 사본이면 먼저 받아 오고, 받은 뒤 다시 합친다(다른 선생님이 방금 넣은 회기가 빠지지 않게)
+    if (!_fresh && rowsModeRef.current && _rowsStaleIds().some(id => id === keepId || id === fromId)) {
+      _rowsFreshen([keepId, fromId]).then(() => setTimeout(() => mergeRecordsRef.current(keepId, fromId, true), 300));
+      return;
+    }
     if (!loaded) { alert("아직 데이터를 다 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."); return; }
     if (currentUser?.role !== "admin") { alert("기록 합치기는 관리자만 할 수 있습니다."); return; }
     const keep = children.find(c => c.id === keepId && !c.deletedAt);
@@ -9552,7 +9732,110 @@ export default function App() {
         let childrenList = null;
         let lastActive = null;
 
-        if (typeof window !== "undefined" && window.storage) {
+        // ★ [2단계] 아이별 칸으로 먼저 열어 본다. 아이 목록 표식의 모든 아이 칸이 있고, 깨진 칸이 없을 때만 믿는다.
+        //    (9월엔 칸이 2개만 있는데 그것을 전체로 믿어 아이 2명만 보였고 전체 파일까지 덮었다)
+        let _rowsOpened = false;
+        if (typeof window !== "undefined" && window.storage && _hasLogin()) {
+          try {
+            const [rows, metaRes] = await Promise.all([_rowsGetAll(), window.storage.get(ROWS_META_KEY, true)]);
+            const meta = metaRes && metaRes.value ? JSON.parse(metaRes.value) : null;
+            if (meta && Array.isArray(meta.ids) && meta.ids.length > 0 && rows.length > 0) {
+              const list = [], stamps = {};
+              let broken = 0;
+              const unreadable = [];   // [아동id, 칸] — 글자 자체가 깨진 칸
+              for (const r of rows) {
+                if (String(r.key).startsWith(CHILD_ROW_PREFIX) && _rowUnreadable(r)) { unreadable.push([String(r.key).slice(CHILD_ROW_PREFIX.length), r]); continue; }
+                try { const d = _parseRow(r); if (d) { list.push(migrateChild(d)); stamps[d.id] = r.updated_at; } else broken++; } catch (e) { broken++; }
+              }
+              // ★ [검토3 2번] 깨진 칸 하나 때문에 모든 기기가 예전 방식으로 열리던 것. 그 아이만 전체 파일 내용으로 채운다.
+              //    그 아이는 '서버와 같음' 표시 없이 들어가, 첫 저장 때 깨진 칸을 이 내용으로 고친다(원래 글자는 따로 남긴다).
+              const repairIds = new Set();
+              if (unreadable.length && broken === 0) {
+                try {
+                  const wres0 = await window.storage.get(FILE_KEY, true);
+                  const wd0 = wres0 && wres0.value ? JSON.parse(wres0.value) : null;
+                  const wmap = new Map((wd0 && Array.isArray(wd0.children) ? wd0.children : []).map(c => [c && c.id, c]));
+                  for (const [id, r] of unreadable) {
+                    const wc = wmap.get(id);
+                    if (!wc) { broken++; continue; }
+                    if (!(await _backupBadRow(id, r.value))) { broken++; continue; }   // 원본을 못 남기면 고치지 않는다
+                    list.push(migrateChild(wc)); stamps[id] = r.updated_at; repairIds.add(id);
+                  }
+                  if (repairIds.size) console.info(`[2단계] 깨진 칸 ${repairIds.size}개는 전체 파일 내용으로 열고 고칩니다`);
+                } catch (e) { broken += unreadable.length; }
+              } else broken += unreadable.length;
+              // ★ [검토3 추가] 서버는 칸 순서를 보장하지 않는다 — 아이 목록 표식의 순서(전체 파일의 순서)대로 맞춘다
+              { const ord = new Map(meta.ids.map((id, i) => [id, i])); const big = meta.ids.length; list.sort((a, b) => (ord.has(a.id) ? ord.get(a.id) : big) - (ord.has(b.id) ? ord.get(b.id) : big)); }
+              const have = new Set(list.map(c => c.id));
+              const missing = meta.ids.filter(id => !have.has(id));
+              if (broken === 0 && missing.length === 0) {
+                childrenList = list;
+                rowStampRef.current = stamps;
+                rowSyncedRef.current = new Map(list.filter(c => !repairIds.has(c.id)).map(c => [c.id, c]));
+                rowsModeRef.current = true;
+                _rowsOpened = true;
+                markCloudSeen(); markCloudHadData(); setCloudReadFailed(false);
+                isInitializedRef.current = true;
+                try { lastActive = localStorage.getItem(activeKeyFor(currentUserRef.current?.name)); } catch (e) { lastActive = null; }
+                rowServerRef.current = new Map(list.filter(c => !repairIds.has(c.id)).map(c => [c.id, c]));
+                // ★ [2단계-H3] 전체 파일에만 들어간 변경(예전 앱 탭, 칸이 옛 내용으로 남은 아이)을 놓치지 않게 열 때 한 번 합친다.
+                //    합쳐서 달라진 아이는 '서버와 같음' 표시가 없어 첫 저장 때 칸에 올라간다.
+                try {
+                  const st = await window.storage.getStamp(FILE_KEY, true);   // ★ [검토2 3번] 시각 먼저, 내용 나중
+                  // ★ [검토4 3번] 새 앱이 쓴 전체 파일이면(표식의 시각과 같음) 3MB를 받지 않는다 — 열 때 7MB → 3MB
+                  const ours = !!(st && st.updatedAt && meta.wholeStamp && Date.parse(meta.wholeStamp) === Date.parse(st.updatedAt));
+                  const wres = ours ? null : await window.storage.get(FILE_KEY, true);
+                  if (ours) console.info("[2단계] 전체 파일은 새 앱이 쓴 것 — 받지 않음");
+                  if (st && st.updatedAt) wholeStampRef.current = st.updatedAt;
+                  const wd = wres && wres.value ? JSON.parse(wres.value) : null;
+                  if (wd && Array.isArray(wd.children)) {
+                    const byId = new Map(childrenList.map(c => [c.id, c]));
+                    let changed = 0;
+                    const wl = wd.children.map(migrateChild);
+                    const oldWriter = wd.writer !== "rows-v2";
+                    for (const wc of wl) {
+                      const lc = byId.get(wc.id);
+                      // ★ [검토4 7번] 칸에 없는 아이는 누가 쓴 파일이든 넣는다(첫 저장 때 칸이 새로 생긴다)
+                      if (!lc) { childrenList.push(wc); changed++; continue; }
+                      if (!oldWriter) continue;
+                      const m = mergeChildren([lc], [wc])[0];
+                      if (_canon(m) !== _canon(lc)) {
+                        childrenList = childrenList.map(c => c.id === wc.id ? m : c); changed++; }
+                    }
+                    if (changed) console.info(`[2단계] 전체 파일에만 있던 변경 ${changed}명을 합쳐서 열었습니다`);
+                  }
+                } catch (e) {}
+                {
+                  const live0 = childrenList.filter(c => c && c.id && !isBlankPlaceholderChild(c));
+                  wholeMetaSigRef.current = live0.map(c => [c.id, c.info?.name || "", c.info?.ownerName || "", c.info?.archivedAt || "", c.deletedAt || ""].join("\u0001")).join("\u0002");
+                  wholeWriteAtRef.current = Date.now();
+                }
+                console.info(`[2단계] 아이별 칸에서 ${list.length}명 열었습니다`);
+                _openPhase = false;
+                // 이 기기에만 있고 못 올라간 기록이 있으면 합친다 (전체 파일로 열 때와 같은 규칙)
+                try {
+                  const pending = localStorage.getItem(UNSYNCED_KEY);
+                  const rawLocal = pending ? localStorage.getItem(STORAGE_KEY) : null;
+                  const localList = rawLocal ? JSON.parse(rawLocal) : null;
+                  if (Array.isArray(localList) && localList.length > 0) {
+                    const lastSync = localStorage.getItem(LAST_SYNC_KEY) || "";
+                    const ids = new Set(childrenList.map(c => c.id));
+                    const localReal = localList.map(migrateChild)
+                      .filter(c => !isBlankPlaceholderChild(c))
+                      .filter(c => !lastSync || !c.updatedAt || String(c.updatedAt) > lastSync || !ids.has(c.id));
+                    if (localReal.length > 0) {
+                      childrenList = mergeChildren(localReal, childrenList);
+                      console.info("[끊김-복구] 클라우드에 못 올라간 이 기기 기록을 합쳐서 열었습니다.");
+                    }
+                  }
+                } catch (e) {}
+              } else {
+                console.warn(`[2단계] 아이별 칸이 모자라거나 깨져 전체 파일로 엽니다 (모자람 ${missing.length}, 깨짐 ${broken})`);
+              }
+            }
+          } catch (e) { /* 칸을 못 읽으면 전체 파일로 */ }
+        }
+        if (!_rowsOpened && typeof window !== "undefined" && window.storage) {
           try {
             const res = await window.storage.get(FILE_KEY, true);  // true = shared
             markCloudSeen();   // ★ [60-15] 읽기 성공 — 이후 읽기 실패는 진짜 장애로 본다
@@ -9675,7 +9958,7 @@ export default function App() {
         //    이제 children은 []로 남고 activeChildId도 null 그대로다 —
         //    화면은 "총 0명 등록" + [＋ 아동 추가]가 뜬다. 없는 걸 없다고 보여주는 게 맞다.
       } catch (e) { /* 무시 */ }
-      setLoaded(true);
+      _openPhase = false; setLoaded(true);
     })();
   }, []);
 
@@ -9685,12 +9968,502 @@ export default function App() {
   //      (되쓰면 lastEditor가 관리자로 바뀌어 누가 고쳤는지가 흐려진다)
   //    lastLocalEditRef: 마지막 로컬 편집 시각 → 편집 중엔 자동 반영을 미룬다
   const remoteAppliedRef = useRef(null);
+  const localEditSeqRef = useRef(0);    // ★ [2단계-검토2 1번] 내 입력 번호 (입력할 때마다 +1)
+  const localSavedSeqRef = useRef(0);   //    여기까지의 입력은 서버 칸에 다 올라갔다
+  const mergeSaveRef = useRef(null);    // ★ [검토3 3번] 받아 합쳐서 올려야 하는 목록 — 내 입력이 아니므로 입력 시각은 찍지 않는다
   const lastLocalEditRef = useRef(0);
   const saveSeqRef = useRef(0);   // ★ [끊김-복구] 저장 순번
+  // ★ [1단계-두 곳 저장] 아이별 칸. 9월에 남은 "child:" 칸과 겹치지 않게 새 이름을 쓴다.
+  //    아직 아무도 아이별 칸을 읽지 않는다 — 여기서 무엇이 실패해도 전체 파일·화면·경고에는 영향이 없다.
+  const rowSigRef = useRef(null);        // 이 기기가 아이별 칸에 마지막으로 쓴 내용의 지문 { 아동id: 지문 }
+  const rowObjSigRef = useRef(new WeakMap());   // 이미 지문을 낸 아동 객체 — 바뀌지 않은 아동은 다시 계산하지 않는다
+  const rowListCheckedRef = useRef(false);
+  const rowKeysRef = useRef(null);       // 서버에 있는 칸 이름들 (처음 한 번 확인, 내가 만든 칸은 더해 간다)
+  const rowBusyRef = useRef(false);
+  const rowNextRef = useRef(null);       // 쓰는 도중 들어온 '가장 최근 목록' 하나만 남겨 둔다
+  const _writeChildRows = async (list) => {
+    // 한 기기 안에서는 한 번에 하나씩만 쓴다. 쓰는 동안 들어온 목록은 가장 최근 것 하나만 남겼다가 끝나면 그것만 쓴다.
+    if (rowBusyRef.current) { rowNextRef.current = list; return null; }
+    rowBusyRef.current = true;
+    let last = null;
+    try {
+      let cur = list;
+      while (cur) {
+        rowNextRef.current = null;
+        try { last = await _writeChildRowsNow(cur); } catch (e) { last = null; }
+        cur = rowNextRef.current;
+      }
+    } finally { rowBusyRef.current = false; }
+    return last;
+  };
+  const _writeChildRowsNow = async (list) => {
+    if (!Array.isArray(list) || list.length === 0 || typeof window === "undefined" || !window.storage) return;
+    if (!rowSigRef.current) {
+      try {
+        const v = JSON.parse(localStorage.getItem(ROW_SIG_KEY) || "{}");
+        rowSigRef.current = (v && typeof v === "object" && !Array.isArray(v)) ? v : {};
+      } catch (e) { rowSigRef.current = {}; }
+    }
+    const sigs = rowSigRef.current;
+    const saveSigs = () => { try { localStorage.setItem(ROW_SIG_KEY, JSON.stringify(sigs)); } catch (e) {} };
+    // 처음 한 번은 서버에 어떤 칸이 있는지 보고, 없는 아이는 내용이 같아도 채운다 (9월에 빠졌던 '처음 옮겨 쓰기').
+    // 목록을 못 받으면(실패) 확인 완료로 치지 않고 다음 저장 때 다시 본다 — '칸이 하나도 없다'로 믿지 않는다.
+    let existing = rowKeysRef.current;
+    if (!rowListCheckedRef.current) {
+      try {
+        existing = new Set(await _listChildRowKeys());
+        rowKeysRef.current = existing;
+        rowListCheckedRef.current = true;
+      } catch (e) { existing = null; }
+    }
+    // ★ [2단계-검토2 2번] 칸 목록을 못 받았으면(잠깐 오류) 칸을 쓰지 않는다. 예전엔 이때 무조건 덮어써서,
+    //    전체 파일 방식 기기의 낡은 내용이 칸 모드 기기가 방금 올린 칸을 덮었다. 다음 저장 때 다시 확인한다.
+    if (!existing) return { failed: 0, complete: false };
+    let wrote = 0, failed = 0;
+    for (const c of list) {
+      if (!c || !c.id || isBlankPlaceholderChild(c)) continue;
+      let sig = rowObjSigRef.current.get(c);
+      let body = null;
+      if (!sig) {
+        try { body = JSON.stringify(c); } catch (e) { continue; }
+        sig = _rowSig(body);
+        rowObjSigRef.current.set(c, sig);
+      }
+      const missing = existing ? !existing.has(CHILD_ROW_PREFIX + c.id) : false;
+      if (!missing && sigs[c.id] === sig) continue;
+      try {
+        if (body === null) body = JSON.stringify(c);
+        {
+          // ★ [2단계-H2] 전체 파일 방식으로 도는 기기는 칸 모드 기기보다 낡은 내용을 가졌을 수 있다.
+          //    이미 있는 칸은 덮지 않고, 없는 칸만 만든다(중복이면 무시). 이 기기의 변경은 전체 파일에 들어가
+          //    칸 모드 기기가 받아 합친다.
+          if (!missing) { sigs[c.id] = sig; continue; }
+          await _rowCas(c.id, body, null);
+          existing.add(CHILD_ROW_PREFIX + c.id);
+        }
+        sigs[c.id] = sig; wrote++;
+        if (wrote % 8 === 0) saveSigs();   // 처음 여러 칸을 쓰는 도중 앱을 닫아도 쓴 만큼은 기억한다
+      } catch (e) { failed++; }
+    }
+    saveSigs();
+    if (wrote || failed) console.info(`[1단계 아이별 저장] ${wrote}명 씀` + (failed ? `, ${failed}명 실패(다음 저장 때 다시)` : ""));
+    return { failed, complete: failed === 0 };
+  };
+
+  // ═══ ★ [2단계] 아이별 칸이 기준 ═══
+  //    이번에 아이별 칸으로 열었을 때만 켜진다. 못 열었으면(칸이 모자람·깨짐·못 읽음) 예전처럼 전체 파일로 동작한다.
+  const rowsModeRef = useRef(false);
+  const rowStampRef = useRef({});          // { 아동id: 서버 칸의 저장 시각(내가 마지막으로 본 것) }
+  const rowSyncedRef = useRef(new Map());  // { 아동id: 서버 칸과 같은 내용의 아동 객체 } — 이 객체 그대로면 올릴 것 없음
+  const rowSavingRef = useRef(false);
+  const rowSaveAgainRef = useRef(false);
+  const childrenNowRef = useRef(children);
+  childrenNowRef.current = children;
+  const wholeStampRef = useRef(null);
+  const wholeWriteAtRef = useRef(0);
+  const wholeMetaSigRef = useRef("");
+  const rowServerRef = useRef(new Map());   // ★ [2단계-H5] { 아동id: 마지막으로 본 서버 칸 내용 } — 올리기 직전에 합친다
+  const wholeCheckAtRef = useRef(0);
+
+  const _rowsSave = async () => {
+    // 한 번에 하나씩. 도는 동안 또 부르면 끝난 뒤 한 번 더 돈다(그때의 최신 내용으로).
+    if (rowSavingRef.current) { rowSaveAgainRef.current = true; return; }
+    rowSavingRef.current = true;
+    try {
+      do { rowSaveAgainRef.current = false; await _rowsSaveOnce(); } while (rowSaveAgainRef.current);
+    } finally { rowSavingRef.current = false; }
+  };
+  const _rowsSaveOnce = async () => {
+    const list = childrenNowRef.current || [];
+    const editSeqAtStart = localEditSeqRef.current;
+    const startedAt = new Date().toISOString();
+    let pendingMark = null;
+    try { pendingMark = localStorage.getItem(UNSYNCED_KEY); } catch (e) {}
+    // ★ [2단계-M2] 로그인이 없으면 서버는 오류 대신 '0줄 바뀜'으로 답해 충돌처럼 보인다 — 시작하지 않고 실패로 둔다
+    if (!_hasLogin()) { setCloudSaveFailed(true); return; }
+    let failed = 0, wrote = 0;
+    const failIds = new Set();   // ★ [새 2단계-마지막 검토2 1번] 이번에 실제로 저장에 실패한 아이
+    const conflicts = [];
+    const conflictBody = new Map();
+    const fixed = new Map();   // 서버 사본과 합쳐 내용이 달라진 아동 — 화면에도 합쳐 준다
+    for (const c of list) {
+      if (!c || !c.id || isBlankPlaceholderChild(c)) continue;
+      if (rowSyncedRef.current.get(c.id) === c) continue;   // 서버 칸과 같은 내용 — 올릴 것 없음
+      // ★ [2단계-H5·H6] 올리기 직전, 마지막으로 본 서버 칸 내용과 합친다.
+      //    화면 목록이 아직 옛 것이어도(합친 결과가 화면에 들어오기 전, 확인 창을 띄워 둔 사이 등)
+      //    서버에 이미 있는 다른 기기 기록을 빼고 올리지 않게 한다. 네트워크는 더 쓰지 않는다.
+      const base = rowServerRef.current.get(c.id);
+      // ★ [마지막 검토3 2번] 합치기·글로 바꾸기에서 오류가 나면 그 아이만 실패로 세고 다음 아이로(전체가 멈추지 않게)
+      let toWrite, body;
+      try {
+        toWrite = base ? mergeChildren([c], [base])[0] : c;
+        if (base && _canon(toWrite) === _canon(base)) { rowSyncedRef.current.set(c.id, c); continue; }   // 합쳐 보니 서버와 같다
+        body = JSON.stringify(toWrite);
+      } catch (e) { failed++; failIds.add(c.id); continue; }
+      try {
+        const st = await _rowCas(toWrite.id, body, rowStampRef.current[toWrite.id] || null);
+        if (st) {
+          rowStampRef.current[toWrite.id] = st; rowServerRef.current.set(toWrite.id, toWrite); wrote++;
+          if (toWrite === c || _canon(toWrite) === _canon(c)) rowSyncedRef.current.set(c.id, c);
+          else fixed.set(c.id, toWrite);
+        } else { conflicts.push(c.id); conflictBody.set(c.id, { body, child: toWrite }); }   // 그사이 다른 기기가 이 아이를 고쳤다
+      } catch (e) { failed++; failIds.add(c.id); }
+    }
+    if (fixed.size) {
+      setChildren(prev => prev.map(x => {
+        const f = x && fixed.get(x.id);
+        if (!f) return x;
+        const m = mergeChildren([x], [f])[0];
+        if (_canon(m) === _canon(f)) { rowSyncedRef.current.set(f.id, f); return f; }
+        return m;
+      }));
+    }
+    if (conflicts.length) {
+      // 서버 것을 받아 합친다. 합친 결과는 내 입력을 담고 있어 자동 저장이 바로 다시 올린다(이번엔 새 시각 기준).
+      try {
+        const rows = await _rowsGet(conflicts);
+        const got = new Set();
+        const srv = [];
+        for (const r of rows) {
+          try { const d = _parseRow(r); if (d) { const sc = migrateChild(d); rowStampRef.current[sc.id] = r.updated_at; rowServerRef.current.set(sc.id, sc); srv.push(sc); got.add(sc.id); } } catch (e) {}
+        }
+        // ★ [2단계-M1] 서버 칸이 없거나 깨져 받아 온 것이 없으면, 조용히 멈추지 않고 실패로 알린다.
+        //    칸이 아예 없으면 다음엔 새로 만들기로 넘어가게 기준 시각을 지운다.
+        for (const id of conflicts) {
+          if (got.has(id)) continue;
+          const raw = rows.find(r => r.key === CHILD_ROW_PREFIX + id);
+          if (!raw) { failed++; failIds.add(id); delete rowStampRef.current[id]; continue; }
+          // ★ [2단계-검토2 4번] 칸이 있는데 읽을 수 없게 깨져 있다 — 그 판일 때만 내 사본으로 고친다(그사이 누가 고쳤으면 다음에 다시).
+          // ★ [검토3 2번] 글자 자체가 깨진 경우만 고친다. 읽히는데 모양이 다른 칸(다음 버전 앱이 쓴 것)은 덮지 않는다.
+          if (!_rowUnreadable(raw)) { failed++; failIds.add(id); continue; }   // ★ [검토5 3번] 모양만 틀린 칸은 덮지 않는다
+          try {
+            if (!(await _backupBadRow(id, raw.value))) { failed++; failIds.add(id); continue; }   // 원본을 못 남기면 고치지 않는다
+            const mine = conflictBody.get(id);
+            const st2 = mine ? await _rowCas(id, mine.body, raw.updated_at) : null;
+            if (st2) { rowStampRef.current[id] = st2; rowServerRef.current.set(id, mine.child); rowSyncedRef.current.set(id, mine.child); fixed.set(id, mine.child); console.info("[2단계] 깨진 칸을 고쳤습니다", id); }   // ★ [마지막 검토2 3번] 화면에도 합친다
+            else { failed++; failIds.add(id); }
+          } catch (e) { failed++; failIds.add(id); }
+        }
+        if (srv.length) setChildren(prev => mergeChildren(prev, srv));
+        console.info(`[2단계] 다른 기기가 먼저 고친 아이 ${conflicts.length}명 — 받아서 합친 뒤 다시 올립니다`);
+      } catch (e) { failed++; conflicts.forEach(id => failIds.add(id)); }
+    }
+    // 깨진 칸을 고친 아이는 고친 내용을 화면에도 합친다(충돌 처리 중에 생긴 것)
+    {
+      const late = [...fixed.entries()].filter(([id]) => conflicts.includes(id));
+      if (late.length) { const lm = new Map(late); setChildren(prev => prev.map(x => { const f = x && lm.get(x.id); return f ? mergeChildren([x], [f])[0] : x; })); }
+    }
+    rowFailIdsRef.current = failIds;
+    // ★ [2단계-검토2 4번] 일부 아이가 실패해도 전체 파일(설문 앱·예전 탭이 보는 것)은 계속 갱신한다. '못 올라감' 표식은 남긴다.
+    // ★ [새 2단계-마지막 검토2 2번] 올라간 아이가 없어도(한 아이만 계속 실패) 전체 파일은 쓴다 — 3분에 한 번까지
+    if (failed) {
+      setCloudSaveFailed(true);
+      // ★ [마지막 검토3 1번] 3분 시계는 실제로 쓰기를 시작할 때만 쓴다(다른 쓰기가 도는 중이면 다음 실패 때 다시)
+      if (Date.now() - failWholeAtRef.current > 3 * 60 * 1000 && !wholeBusyRef.current) { failWholeAtRef.current = Date.now(); _maybeWriteWhole(list, true, true); }
+      return;
+    }
+    if (conflicts.length || fixed.size) return;   // 합친 결과가 화면에 들어오면 자동 저장이 다시 돈다
+    setCloudSaveFailed(false);
+    if (localEditSeqRef.current === editSeqAtStart) localSavedSeqRef.current = editSeqAtStart;
+    if (wrote) console.info(`[2단계 저장] ${wrote}명`);
+    try {
+      if (pendingMark && localStorage.getItem(UNSYNCED_KEY) === pendingMark) localStorage.removeItem(UNSYNCED_KEY);
+      localStorage.setItem(LAST_SYNC_KEY, startedAt);
+    } catch (e) {}
+    _maybeWriteWhole(list);
+  };
+  // 전체 파일은 설문 앱·백업·예전 앱 탭을 위해 남긴다. 아이 목록(이름·담당·보관·삭제)이 바뀌었거나 10분이 지났을 때만,
+  // 내려받지 않고 이 기기 내용으로 올린다. 같이 '아이 목록 표식'도 남겨, 다음에 여는 기기가 칸이 다 있는지 확인하게 한다.
+  const wholeRetryRef = useRef(null);
+  const wholeRetryNRef = useRef(0);        // ★ [검토3 1번] 연달아 못 쓴 횟수 — 다시 시도 간격을 늘린다
+  const wholeNextTryRef = useRef(0);       //    이 시각 전에는 전체 파일 쓰기를 다시 시도하지 않는다
+  const wholeBusyRef = useRef(false);      //    전체 파일 쓰기는 한 번에 하나만
+  const wholeGetAtRef = useRef(0);         //    마지막으로 3MB 전체 파일을 내려받은 시각
+  const lastWholeMergeRef = useRef(null);
+  const oldFileSeenRef = useRef(new Map());   // ★ [새 2단계-검토 2번] { 아동id: 예전 방식 파일에서 마지막으로 본 지문 }
+  const rowFailIdsRef = useRef(new Set());   // ★ [새 2단계-마지막 검토2 1번] 마지막 저장에서 실패한 아이
+  const failWholeAtRef = useRef(0);          // ★ [새 2단계-마지막 검토2 2번] 실패 때 전체 파일을 마지막으로 쓴 시각
+  const oldWriterSeenAtRef = useRef(0);       // ★ [새 2단계-검토 3번] 예전 방식으로 쓰는 기기를 마지막으로 본 시각  // ★ [검토4 2번] 예전 탭 것을 받아 합칠 때 받은 아이들
+  // ★ [검토4 1번] 서버 전체 파일 시각이 새 앱이 표식에 적어 둔 시각과 같으면 새 앱이 쓴 것 — 받을 필요 없음
+  const _wholeIsOurs = async (stamp) => {
+    try {
+      const m = await window.storage.get(ROWS_META_KEY, true);
+      const d = m && m.value ? JSON.parse(m.value) : null;
+      return !!(d && d.wholeStamp && Date.parse(d.wholeStamp) === Date.parse(stamp));
+    } catch (e) { return false; }
+  };
+  const _retryWholeSoon = () => {
+    // ★ [2단계-검토2 5번] 합친 결과가 화면과 같으면 자동 저장이 돌지 않아 전체 파일 쓰기가 다음 입력까지 밀렸다
+    const gaps = [8000, 30000, 120000, 600000];
+    const gap = gaps[Math.min(wholeRetryNRef.current, gaps.length - 1)];
+    wholeRetryNRef.current++;
+    wholeNextTryRef.current = Date.now() + gap;
+    if (wholeRetryRef.current) return;
+    wholeRetryRef.current = setTimeout(() => {
+      wholeRetryRef.current = null;
+      try {
+        if (!rowSavingRef.current) _maybeWriteWhole(childrenNowRef.current, true, true);
+        else { wholeRetryNRef.current = Math.max(0, wholeRetryNRef.current - 1); _retryWholeSoon(); }   // ★ [검토4 9번] 칸 저장 중 — 건너뛰지 않고 같은 간격으로 다시
+      } catch (e) {}
+    }, gap);
+  };
+  const _maybeWriteWhole = async (list, force, fromRetry) => {
+    if (wholeBusyRef.current) return;
+    if (!fromRetry && Date.now() < wholeNextTryRef.current) return;   // 다시 시도 시각 전 — 타이머가 한다
+    wholeBusyRef.current = true;
+    try { await _maybeWriteWholeOnce(list, force); } finally { wholeBusyRef.current = false; }
+  };
+  const _maybeWriteWholeOnce = async (list0, force) => {
+    let mergedOld = false;
+    // ★ [검토4 5번] 저장을 시작할 때의 목록이 아니라 지금 화면 목록으로 쓴다(그사이 합친 것이 빠지지 않게)
+    let list = childrenNowRef.current || list0;
+    let live = (list || []).filter(c => c && c.id && !isBlankPlaceholderChild(c));
+    if (live.length === 0) return;
+    const meta = live.map(c => [c.id, c.info?.name || "", c.info?.ownerName || "", c.info?.archivedAt || "", c.deletedAt || ""].join("\u0001")).join("\u0002");
+    // ★ [검토4 1번] 정기 쓰기는 10분 → 30분마다(설문 앱이 볼 내용 갱신용 — 아이 목록이 바뀌면 바로 쓴다)
+    // ★ [새 2단계-검토 3번] 예전 방식으로 쓰는 기기(예전 탭, 칸으로 못 연 기기)가 10분 안에 보였으면 2분마다 써서
+    //    그 기기들도 다른 선생님 기록을 늦지 않게 보게 한다. 없으면 30분마다(설문 앱용).
+    const oldAround = Date.now() - oldWriterSeenAtRef.current < 10 * 60 * 1000;
+    const due = Date.now() - wholeWriteAtRef.current > (oldAround ? 2 : 30) * 60 * 1000;
+    if (!force && meta === wholeMetaSigRef.current && !due) return;
+    // ★ [검토5 2번] 다른 기기가 고친 아이는 이제 바로 받지 않으므로, 전체 파일을 쓰기 전에 그 아이들만 받아 섞는다
+    try {
+      const stale = _rowsStaleIds();
+      if (stale.length) {
+        const rows = await _rowsGet(stale);
+        const got = [];
+        for (const r of rows) { try { const d = _parseRow(r); if (d) got.push([migrateChild(d), r.updated_at]); } catch (e) {} }
+        if (got.length) { _applyServerChildren(got); live = mergeChildren(live, got.map(x => x[0])).filter(c => c && c.id && !isBlankPlaceholderChild(c)); }
+      }
+    } catch (e) { return; }
+    // ★ [2단계-H3] 그사이 예전 방식(예전 앱 탭·전체 파일 방식 기기)이 전체 파일에 썼으면, 덮기 전에 먼저 받아 합친다.
+    try {
+      const st = await window.storage.getStamp(FILE_KEY, true);
+      if (st && st.updatedAt && !(wholeStampRef.current && Date.parse(wholeStampRef.current) === Date.parse(st.updatedAt))) {
+        lastWholeMergeRef.current = null;
+        const merged = await _rowsCheckWhole(true);
+        if (merged === null) { _retryWholeSoon(); return; }   // 지금은 받을 수 없음(1분 제한) — 잠시 뒤
+        // ★ [검토4 2번] 합친 것이 있으면 칸 저장을 기다리지 않고, 받은 것을 섞어 방금 본 시각 기준으로 바로 쓴다
+        //    (예전 탭이 계속 누르는 동안 전체 파일을 영영 못 쓰던 것). 칸에는 자동 저장이 따로 올린다.
+        if (merged && lastWholeMergeRef.current) {
+          live = mergeChildren(live, lastWholeMergeRef.current).filter(c => c && c.id && !isBlankPlaceholderChild(c));
+          mergedOld = true;
+        }
+      }
+    } catch (e) { return; }
+    // ★ [검토5 5번] 예전 탭 것을 섞었는데 그 아이들 칸이 아직 안 올라갔으면, 이번 전체 파일은 '새 앱이 쓴 것'으로
+    //    표시하지 않는다. 그래야 다른 새 앱 기기도 받아서 칸에 올린다(이 기기가 칸에 올리기 전에 꺼져도 남는다).
+    // ★ [새 2단계-마지막 검토 1번] 칸 저장에 실제로 실패한 아이가 있으면 '새 앱이 쓴 것' 표시를 하지 않는다 —
+    //    그래야 다른 새 앱 기기가 이 파일을 받아 그 아이 기록을 칸에 올린다(이 기기가 꺼져도 남는다).
+    //    (예전엔 내용 비교로 판단해, 저장이 잠깐 진행 중인 것까지 '못 올라감'으로 보았다 — 검토 지적)
+    const pendingOld = mergedOld || (rowFailIdsRef.current && rowFailIdsRef.current.size > 0);
+    wholeMetaSigRef.current = meta; wholeWriteAtRef.current = Date.now();
+    try {
+      const myT = Date.now();
+      const body = JSON.stringify({
+        children: live, activeChildId, savedAt: new Date().toISOString(),
+        lastEditor: currentUser?.name || "(unknown)", lastEditTime: myT, writer: pendingOld ? "rows-v2-merged" : "rows-v2"
+      });
+      // ★ [2단계-검토2 3번] 시각을 확인한 뒤 3MB를 올리는 몇 초 사이에 예전 탭이 저장하면 그것을 덮었다.
+      //    이제 서버 전체 파일이 '내가 마지막으로 본 판'일 때만 덮는다. 그사이 바뀌었으면 받아 합치고 다시 한다.
+      let stamp = null;
+      // ★ [검토4 1번] 쓰기 전에 표식에 '이 시각에 새 앱이 전체 파일을 쓴다'를 적는다(다른 새 앱 기기는 3MB를 받지 않는다).
+      // ★ [검토4 7번] 표식에는 다시 모든 아이를 넣는다. 칸 만들기가 실패한 아이가 빠지면 다른 기기에서 그 아이가
+      //    안 보였다. 들어 있으면 다른 기기는 '칸 모자람'으로 예전 방식으로 열려 그 아이가 보이고 칸도 다시 생긴다.
+      const at = new Date().toISOString();
+      await window.storage.set(ROWS_META_KEY, JSON.stringify({ ids: live.map(c => c.id), at, wholeStamp: pendingOld ? null : at }), true);
+      if (wholeStampRef.current) {
+        stamp = await _keyCas(FILE_KEY, body, wholeStampRef.current, at);
+        if (!stamp) { wholeMetaSigRef.current = ""; await _rowsCheckWhole(true); _retryWholeSoon(); return; }
+      } else {
+        stamp = await _keyCas(FILE_KEY, body, null, at);
+        if (!stamp) { wholeMetaSigRef.current = ""; _retryWholeSoon(); return; }   // 그사이 누가 처음 만들었다
+      }
+      wholeRetryNRef.current = 0; wholeNextTryRef.current = 0;   // 썼다 — 다시 시도 간격 처음으로
+      myEditTimesRef.current = [...myEditTimesRef.current.slice(-19), myT];
+      if (stamp) wholeStampRef.current = stamp;
+    } catch (e) { wholeMetaSigRef.current = ""; }
+  };
+  // 20초마다: 칸별 저장 시각 목록만 보고 바뀐 칸만 받는다.
+  const rowPollBusyRef = useRef(false);
+  const mergeRecordsRef = useRef(null);
+  const rowMetaStampRef = useRef(null);   // ★ [검토6 2번] 아이 목록 표식의 시각(바뀌면 목록 변경 — 바로 다 받는다)
+  const rowSweepAtRef = useRef(Date.now());
+  const rowSrvStampRef = useRef({});
+  const rowSeenRef = useRef({});   // ★ [검토7 6번] 받아 봤지만 읽지 못한 칸의 시각 — 같은 시각이면 다시 받지 않는다   // { 아동id: 서버에 있는 칸 시각(마지막 확인 때) }
+  const _rowsPoll = async () => {
+    if (rowPollBusyRef.current) return;   // ★ [검토5 7번] 느린 망에서 확인이 겹쳐 같은 칸을 여러 번 받던 것
+    rowPollBusyRef.current = true;
+    try { await _rowsPollOnce(); } finally { rowPollBusyRef.current = false; }
+  };
+  // 서버 시각이 내가 가진 것과 다른 아이(= 다른 기기가 고친 아이) 목록
+  const _rowsStaleIds = () => Object.keys(rowSrvStampRef.current).filter(id => {
+    const k = rowStampRef.current[id];
+    return !k || Date.parse(k) !== Date.parse(rowSrvStampRef.current[id]);
+  });
+  const _rowsFetchApply = async (ids) => {
+    if (!ids.length) return;
+    const rows = await _rowsGet(ids);
+    const srv = [];
+    for (const r of rows) {
+      let ok = false;
+      try { const d = _parseRow(r); if (d) { srv.push([migrateChild(d), r.updated_at]); ok = true; } } catch (e) {}
+      // ★ [검토6 7번] 읽을 수 없는 칸(그리고 이 기기에 없는 아이)은 시각만 기억해 20초마다 다시 받지 않는다
+      if (!ok) rowSeenRef.current[String(r.key).slice(CHILD_ROW_PREFIX.length)] = r.updated_at;
+    }
+    if (srv.length) _applyServerChildren(srv);
+  };
+  // 이 아이들이 옛 사본이면 받아 와 화면에 합친다
+  const _rowsFreshen = async (ids) => {
+    if (!rowsModeRef.current) return;
+    const stale = new Set(_rowsStaleIds());
+    const need = (ids || []).filter(id => id && stale.has(id));
+    if (need.length) { try { await _rowsFetchApply(need); } catch (e) {} }
+  };
+  // 옛 사본인 아이를 모두 받아 와서, 화면 목록과 합친 최신 목록을 돌려준다(내보내기용)
+  const _freshList = async () => {
+    const now0 = childrenNowRef.current || children;
+    return Promise.race([_freshListInner(), new Promise(r => setTimeout(() => r(now0), 10000))]);
+  };
+  const _freshListInner = async () => {
+    const now = childrenNowRef.current || children;
+    if (!rowsModeRef.current) return now;
+    const ids = _rowsStaleIds();
+    if (!ids.length) return now;
+    try {
+      const rows = await _rowsGet(ids);
+      const got = [];
+      for (const r of rows) { try { const d = _parseRow(r); if (d) got.push([migrateChild(d), r.updated_at]); } catch (e) {} }
+      if (!got.length) return now;
+      _applyServerChildren(got);
+      return mergeChildren(now, got.map(x => x[0]));
+    } catch (e) { return now; }
+  };
+  const _rowsPollOnce = async () => {
+    const stamps = await _rowsStamps();
+    markCloudSeen();
+    setCloudReadFailed(false);
+    const changed = [];
+    const srvStamps = {};
+    for (const r of stamps) {
+      const id = String(r.key).slice(CHILD_ROW_PREFIX.length);
+      srvStamps[id] = r.updated_at;
+      const known = rowStampRef.current[id];
+      const seen = rowSeenRef.current[id];
+      if ((!known || Date.parse(known) !== Date.parse(r.updated_at)) && !(seen && Date.parse(seen) === Date.parse(r.updated_at))) changed.push(id);
+    }
+    rowSrvStampRef.current = srvStamps;
+    if (changed.length) {
+      const editingNow = Date.now() - lastLocalEditRef.current < 30000;
+      const act = activeChildIdRef.current;
+      // ★ [새 2단계] 바뀐 아이 칸은 모두 받는다(지금 입력 중인 아이만 다음 확인 때). 바뀐 아이 칸만 받으므로
+      //    예전(남이 저장할 때마다 3MB 전체 파일)보다 훨씬 적다. 실제 사용량도 한도의 2~3%라 몰아 받기는 하지 않는다.
+      const take = changed.filter(id => id !== act || !editingNow);
+      await _rowsFetchApply(take);
+    }
+    // 연결이 돌아왔는데 못 올라간 것이 있으면 다음 입력을 기다리지 않고 바로 올린다
+    try { if (localStorage.getItem(UNSYNCED_KEY)) _rowsSave(); } catch (e) {}
+    await _rowsCheckWhole();
+  };
+  useEffect(() => {
+    // ★ [검토6 6번] 탭이 숨겨진 동안 확인이 멈추므로, 다시 보이면 바로 한 번 확인한다
+    const onVis = () => { if (document.visibilityState === "visible" && rowsModeRef.current && _hasLogin()) _rowsPoll().catch(() => {}); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  useEffect(() => {
+    if (!rowsModeRef.current || !activeChildId) return;
+    const sv = rowSrvStampRef.current[activeChildId], k = rowStampRef.current[activeChildId];
+    if (sv && (!k || Date.parse(k) !== Date.parse(sv))) _rowsFetchApply([activeChildId]).catch(() => {});
+  }, [activeChildId]);
+  // 서버 칸 내용을 화면에 합친다. 내 쪽에 더 새 내용이 없으면 '받아온 것'으로 표시해 다시 올리지 않는다.
+  const _applyServerChildren = (srv) => {
+    setChildren(prev => {
+      const out = [...prev];
+      let needSave = false;
+      for (const [sc, st] of srv) {
+        if (st) { rowStampRef.current[sc.id] = st; rowServerRef.current.set(sc.id, sc); }
+        const idx = out.findIndex(c => c && c.id === sc.id);
+        if (idx < 0) { out.push(sc); if (st) rowSyncedRef.current.set(sc.id, sc); else needSave = true; continue; }
+        const lc = out[idx];
+        const m = mergeChildren([lc], [sc])[0];
+        // ★ [2단계-H4] 예전엔 회기 기록만 비교해, 이 기기에만 있던 메모·정보·목표·보고서 글이 '같다'로 보여 지워졌다.
+        //    이제 아동 내용 전체를 비교한다. 받은 것과 똑같으면 받은 것으로, 내 화면과 똑같으면(받을 게 없음) 내 것 그대로 둔다.
+        const mc = _canon(m);
+        if (mc === _canon(sc)) {
+          out[idx] = sc;
+          if (st) rowSyncedRef.current.set(sc.id, sc);
+          // ★ [2단계-검토2 3번] 칸이 아니라 전체 파일(예전 탭이 쓴 것)에서 받은 내용이면 칸에는 아직 없다 — 올린다
+          else if (mc !== _canon(lc)) needSave = true;
+        }
+        else if (mc === _canon(lc)) {
+          // 받아 와도 화면은 달라질 것 없음 — 원래 객체를 그대로 둔다.
+          // ★ [2단계-검토2 2번] 그런데 서버 칸에는 내 화면 내용 일부가 없다(누가 낡은 내용으로 덮었거나 아직 못 올림).
+          //    '서버와 같음' 표시를 지우고 다시 올린다. 예전엔 표시가 남아 영영 다시 올리지 않았다.
+          if (!st) continue;
+          rowSyncedRef.current.delete(lc.id);
+          needSave = true;
+        }
+        else { out[idx] = m; needSave = true; }
+      }
+      if (!needSave) remoteAppliedRef.current = out;
+      else mergeSaveRef.current = out;
+      return out;
+    });
+  };
+  // 예전 앱 탭(새로고침 안 한 기기)은 여전히 전체 파일에만 저장한다. 그걸 알아채서 칸에 합친다.
+  mergeRecordsRef.current = mergeChildRecords;
+  const _rowsCheckWhole = async (force) => {
+    if (!force && Date.now() - wholeCheckAtRef.current < 60000) return false;   // ★ [2단계-H7] 1분에 한 번만
+    wholeCheckAtRef.current = Date.now();
+    let st = null;
+    try { st = await window.storage.getStamp(FILE_KEY, true); } catch (e) { return false; }
+    if (!st || !st.updatedAt) return false;
+    if (wholeStampRef.current && Date.parse(wholeStampRef.current) === Date.parse(st.updatedAt)) return false;
+    // ★ [검토4 1번] 새 앱 기기가 쓴 전체 파일이면 3MB를 받지 않는다. 새 앱은 쓰기 직전 아이 목록 표식(작음)에
+    //    그 시각을 적어 둔다. 예전 탭은 표식을 건드리지 않으므로, 시각이 다르면 예전 탭이 쓴 것이다.
+    if (await _wholeIsOurs(st.updatedAt)) { wholeStampRef.current = st.updatedAt; return false; }
+    // ★ [검토3 1번] 3MB 전체 파일 내려받기는 강제로 불러도 1분에 한 번까지. 예전 탭이 누를 때마다 저장하면
+    //    몇 초마다 3MB를 받는 고리가 생겼다.
+    // ★ [검토5 4번] 1분 → 3분: 예전 방식 기기가 계속 쓸 때 칸 모드 기기마다 시간당 약 1GB를 받던 것을 1/3로
+    if (Date.now() - wholeGetAtRef.current < 180000) return null;   // null = 지금은 확인 못 함
+    let d = null;
+    wholeGetAtRef.current = Date.now();
+    try { const res = await window.storage.get(FILE_KEY, true); d = res && res.value ? JSON.parse(res.value) : null; } catch (e) { return false; }   // ★ [2단계-M4] 못 받으면 시각을 바꾸지 않아 다음에 다시 본다
+    wholeStampRef.current = st.updatedAt;
+    if (!d || d.writer === "rows-v2" || !Array.isArray(d.children)) return false;   // 새 앱이 쓴 것이면 받을 필요 없음
+    if (d.writer !== "rows-v2-merged") oldWriterSeenAtRef.current = Date.now();   // ★ [새 2단계-검토 3번] 예전 방식으로 쓰는 기기가 있다(새 앱이 섞어 쓴 파일은 빼고)
+    // ★ [검토3 1번] 화면과 비교해 실제로 달라지는 아이가 있을 때만 합치고 true를 돌려준다
+    const now = childrenNowRef.current || [];
+    const byId = new Map(now.map(c => [c && c.id, c]));
+    const diff = [];
+    const seenOld = oldFileSeenRef.current;
+    for (const raw of d.children) {
+      // ★ [새 2단계-검토 2번] 지난번에 본 예전 방식 파일과 수정 시각이 같은 아이는 건너뛴다(48명을 매번 다 합치느라 멈추던 것)
+      // 수정 시각만으로는 안 된다 — 합치면 이긴 쪽 시각이 그대로 남아, 시각이 같아도 내용이 다를 수 있다(검토 지적).
+      const rid = raw && raw.id;
+      let rsig = "";
+      try { rsig = _rowSig(JSON.stringify(raw)); } catch (e) {}
+      if (rid && rsig && seenOld.get(rid) === rsig) continue;
+      if (rid && rsig) seenOld.set(rid, rsig);
+      let wc; try { wc = migrateChild(raw); } catch (e) { continue; }
+      const lc = byId.get(wc.id);
+      if (!lc || _canon(mergeChildren([lc], [wc])[0]) !== _canon(lc)) diff.push([wc, null]);
+    }
+    if (!diff.length) return false;
+    console.info(`[2단계] 예전 방식으로 전체 파일에 저장된 것 ${diff.length}명을 칸에 합칩니다`);
+    lastWholeMergeRef.current = diff.map(x => x[0]);
+    _applyServerChildren(diff);
+    return true;
+  };
   useEffect(() => {
     if (!loaded) return;  // 로드 완료 전에는 저장하지 않음
-    const fromRemote = remoteAppliedRef.current === children;
-    if (!fromRemote) lastLocalEditRef.current = Date.now();
+    const gotRemote = remoteAppliedRef.current === children;
+    if (!gotRemote) { if (mergeSaveRef.current !== children) lastLocalEditRef.current = Date.now(); localEditSeqRef.current++; }
+    // ★ [2단계-검토2 1번] 내 입력의 저장 대기(0.5초) 중에 다른 기기 것을 받아 오면, 받아 온 목록이 내 입력의
+    //    저장 예약을 지우고 '받아온 것'이라 올리지도 않았다. 그래서 그것이 마지막 입력이면 영영 안 올라갔다.
+    //    칸 모드에서는 아직 안 올라간 내 입력이 있으면 받아 온 목록이라도 내가 고친 것처럼 저장한다.
+    const fromRemote = gotRemote && !(rowsModeRef.current && localEditSeqRef.current !== localSavedSeqRef.current);
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       let pendingMark = null;   // ★ [끊김-복구] 이번 저장이 단 '못 올라감' 표식
@@ -9722,6 +10495,7 @@ export default function App() {
         }
       } catch (e) {}
       if (fromRemote) return;  // 클라우드에서 온 것은 로컬에만 저장하고 끝
+      if (rowsModeRef.current) { checkLoginAlive("저장"); _rowsSave(); return; }   // ★ [2단계] 고친 아이 칸만 올린다
       try {
         if (typeof window !== "undefined" && window.storage) {
           // ★ 저장 직전 클라우드 최신본과 병합 → 다른 사람이 수정한 아동을 덮어쓰지 않음
@@ -9795,6 +10569,18 @@ export default function App() {
                 }), true);
                 myEditTimesRef.current = [...myEditTimesRef.current.slice(-19), _myEditTime];   // ★ [다른 기기 반영]
                 setCloudSaveFailed(false);   // ★ [96-2] 저장이 되면 스스로 꺼진다
+                // ★ [1단계-두 곳 저장] 전체 파일이 올라간 뒤에만, 바뀐 아동을 아이별 칸에도 쓴다.
+                //    아직 아무도 아이별 칸을 읽지 않으므로 실패해도 전체 파일·화면에는 영향이 없다.
+                //    더 나중에 시작한 저장이 있으면 그쪽이 칸도 쓴다 — 옛 내용을 칸에 쓰지 않는다.
+                if (mySeq === saveSeqRef.current) {
+                  _writeChildRows(toSave).then((r) => {
+                    // ★ [2단계] 칸을 다 쓴 뒤에만 아이 목록 표식을 남긴다 — 표식은 '이 아이들 칸이 다 있다'는 약속
+                    // ★ [2단계-M3] 칸 쓰기가 기다리는 중이었거나(바로 끝남), 하나라도 실패했으면 표식을 쓰지 않는다
+                    if (!r || !r.complete || rowBusyRef.current) return;
+                    const ids = toSave.filter(c => c && c.id && !isBlankPlaceholderChild(c)).map(c => c.id);
+                    return window.storage.set(ROWS_META_KEY, JSON.stringify({ ids, at: new Date().toISOString() }), true);
+                  }).catch(() => {});
+                }
                 // ★ [끊김-복구] 올라갔으니 표식을 지운다 — 그사이 새로 고친 게 있으면(표식이 바뀌었으면) 남겨 둔다
                 try {
                   if (mySeq === saveSeqRef.current) {
@@ -10016,6 +10802,7 @@ export default function App() {
           // ★ [97-2] 먼저 updated_at 하나만 읽는다(약 30바이트).
           //    바뀌지 않았으면 여기서 끝 — 본문(약 380KB)은 받지 않는다.
           //    이 앱 전송량의 99% 이상이 이 지점에서 나가고 있었다.
+          if (rowsModeRef.current) { await _rowsPoll(); return; }   // ★ [2단계]
           const stamp = await window.storage.getStamp(FILE_KEY, true);
           markCloudSeen();   // ★ [60-15]
           setCloudReadFailed(false);   // ★ [95-3] 여기까지 왔으면 클라우드가 살아났다
@@ -10608,6 +11395,7 @@ export default function App() {
 
   const calcDayRate = calcDayRateGlobal;
 
+  const [autoMasterNudge, setAutoMasterNudge] = useState(0);   // ★ [새 2단계-검토] 자동 완료 계산을 다시 돌리는 신호
   const autoMasterDepsKey = useMemo(
     () => goals.map(g => (g.tasks || []).map(t => JSON.stringify(t.daily) + t.listGroupLocked).join("/")).join("|"),
     [goals]
@@ -10706,8 +11494,16 @@ export default function App() {
       if (hasStatusChange) return { ...g, ...statusPatch };
       return g;
     });
-    if (changed) setGoals(next);
-  }, [autoMasterDepsKey, loaded]);
+    // ★ [새 2단계-검토 4번] 그사이 다른 기기 것이 합쳐져 목록이 바뀌었으면 넣지 않는다 — 바뀐 목록으로 이 계산이 다시 돈다
+    if (changed) {
+      const base = goals;
+      setGoals(prev => {
+        if (prev === base) return next;
+        setTimeout(() => setAutoMasterNudge(n => n + 1), 0);   // 바뀐 목록으로 다시 계산한다
+        return prev;
+      });
+    }
+  }, [autoMasterDepsKey, loaded, autoMasterNudge]);
 
   const clearPendingNext = (goalId) => {
     setGoals(prev => prev.map(g => g.id === goalId ? { ...g, pendingNext: false } : g));
@@ -11426,7 +12222,7 @@ export default function App() {
 
   const exportAllChildren = async (silent = false) => {
     try {
-      const _live = liveChildren(children);
+      const _live = liveChildren(await _freshList());   // ★ [검토6 5번] 다른 선생님의 최근 기록이 빠지지 않게
       const childCount = _live.length;
       const goalCount = _live.reduce((sum, c) => sum + (c.goals?.length || 0), 0);
       const archiveCount = _live.reduce((sum, c) => sum + (Array.isArray(c.archiveList) ? c.archiveList.length : 0), 0);
@@ -11747,12 +12543,14 @@ export default function App() {
             setAuthMessage("⚠️ 이메일과 비밀번호를 모두 입력하세요.");
             return;
           }
-
+          // ★ [검토4 8번] 로그인 처리 중(새로고침 전 최대 5초 포함)에 다시 누르면 무시한다
+          if (_loginBusy) return;
+          _loginBusy = true;
           try {
             // Supabase Auth 로그인
             try { sessionStorage.removeItem(SCHED_HANDOFF_KEY); } catch (e) {} // 앞사람 것이 남지 않게
             const res = await abaSignIn(email.trim(), pw);
-            if (!res.error) _prepareSchedHandoff(email.trim(), pw); // ★ [시간표 바로 열기] 기다리지 않음
+            const _handoffP = !res.error ? Promise.resolve(_prepareSchedHandoff(email.trim(), pw)).catch(() => {}) : null; // ★ [시간표 바로 열기] 기다리지 않음
             if (res.error) {
               // ★ [98-2] 예전엔 어떤 이유든 "이메일 또는 비밀번호를 확인하세요" 하나로 뭉갰다.
               //    abaSignIn은 Supabase가 준 진짜 이유를 res.error에 담아 오는데 그걸 버렸다.
@@ -11798,11 +12596,25 @@ export default function App() {
               name: displayName,
             };
 
+            // ★ [검토3 6번] 새로고침은 화면을 열기 전에 한다(예전엔 화면이 먼저 열려 그사이 누른 칸이 새로고침에 사라질 수 있었다)
+            // ★ [2단계-H1] 기록 불러오기는 로그인 화면이 뜨기 전에 한 번만 돈다. 그래서 새로 로그인한 기기는
+            //    아이별 칸이 아니라 전체 파일 방식으로 돌았다(그런 기기가 섞이면 칸을 옛 내용으로 덮을 수 있었다).
+            //    로그인한 뒤 한 번 새로고침해서 로그인된 채로 다시 불러온다. 한 탭에서 한 번만.
+            try {
+              if (!rowsModeRef.current && !sessionStorage.getItem("gd-aba-rows-relogin-reload")) {
+                sessionStorage.setItem("gd-aba-rows-relogin-reload", "1");
+                // ★ [2단계-검토2 6번] 새로고침이 '시간표 바로 열기' 준비를 끊지 않게 그것이 끝날 때까지(최대 5초) 기다린다
+                setAuthMessage("불러오는 중…");
+                if (_handoffP) await Promise.race([_handoffP, new Promise(r => setTimeout(r, 5000))]);
+                window.location.reload();
+                return;
+              }
+            } catch (e) {}
             setCurrentUser(appUser);
             setAuthMessage("");
           } catch (e) {
             setAuthMessage("로그인 처리 실패: " + (e?.message || ""));
-          }
+          } finally { _loginBusy = false; }
         }}
       />
     );
@@ -13543,12 +14355,13 @@ export default function App() {
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
                   <h3 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: PKD }}>📊 센터 전체 현황</h3>
                   <button
-                    onClick={() => {
+                    onClick={async () => {
+                      const _src = await _freshList();   // ★ [검토6 5번] 다른 선생님의 최근 기록까지 넣는다
                       const rows = [
                         ["아동 이름", "담당 선생님", "상태", "IEP 목표 수", "데이터 입력 횟수", "최근 입력일", "정반응률(%)"]
                       ];
                       
-                      liveChildren(children).forEach(child => {
+                      liveChildren(_src).forEach(child => {
                         const goals = (child.goals || []).filter(g => g.includeInIep);
                         let totalRecords = 0, correctCount = 0, totalCount = 0, latestDate = "";
                         
@@ -14218,6 +15031,7 @@ export default function App() {
                         disabled={!pick}
                         onClick={() => {
                           if (!pick) return;
+                          _rowsFreshen([activeChildId, pick.id]);   // ★ [검토6 3번] 확인 창이 떠 있는 동안 두 아이 최신 칸을 받아 둔다
                           askConfirm(
                             `'${myName}' 기록을 합칠까요?\n\n` +
                             `남길 기록: ${info.ownerName || "미할당"} 선생님 담당 (목표 ${goals.length}개)\n` +
@@ -14225,7 +15039,7 @@ export default function App() {
                             `· 가져올 기록은 보관함으로 옮겨집니다 (삭제 아님)\n` +
                             `· 주 횟수는 두 기록을 더합니다\n` +
                             `· 합친 뒤 담당 선생님은 위 '담당 선생님'에서 바꿔 주세요`,
-                            () => mergeChildRecords(activeChildId, pick.id)
+                            () => mergeRecordsRef.current(activeChildId, pick.id)
                           );
                         }}
                         style={{ padding: "6px 14px", fontSize: 12, fontWeight: 700, fontFamily: "inherit", borderRadius: 6, cursor: pick ? "pointer" : "default",
