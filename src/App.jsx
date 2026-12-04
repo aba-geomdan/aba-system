@@ -8067,8 +8067,8 @@ async function _fetchAppSession(appKey) {
 function openToolForChild(app, childId, childName, childBirth, childBehaviors, isAdmin) {
   try {
     let url = app.url;
-    // 아이 정보 넘기기는 원장님 화면에서만 (BIP·가정 자료)
-    if (isAdmin && childId && app.k === "bip") {
+    // 아이 정보 넘기기: SCERTS·학교준비반은 원장님 화면에서만, 가정 자료·BIP는 원장님이 켜 준 선생님도 (2026-12)
+    if (childId && app.k === "bip") {
       // BIP를 이 아이로 열기: 번호만 주소에, 이름·생년월일은 같은 사이트 저장칸에 잠깐 맡긴다
       try {
         localStorage.setItem(BIP_HANDOFF_KEY, JSON.stringify({ cid: childId, name: childName || "", birth: childBirth || "",
@@ -8076,7 +8076,7 @@ function openToolForChild(app, childId, childName, childBirth, childBehaviors, i
       } catch (e) {}
       _bipOpenedAt = Date.now();
       url = app.url + "?aba_child=" + encodeURIComponent(childId);
-    } else if (isAdmin && childId && app.k === "guide") {
+    } else if (childId && app.k === "guide") {
       try {
         localStorage.setItem(GUIDE_HANDOFF_KEY, JSON.stringify({ cid: childId, name: childName || "", birth: childBirth || "", ts: Date.now() }));
       } catch (e) {}
@@ -8182,7 +8182,26 @@ function _hlDate(iso) {
   try { const d = new Date(iso); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`; } catch (e) { return ""; }
 }
 
-function HomeLinkPanel({ childId, childName }) {
+// ★ [가정 자료 연결 2026-12] 만든 사람 이름 — 원장님 화면에서만 계정 목록(admin_list_users)으로 찾는다. 5분 동안 같이 쓴다.
+let _staffNameCache = null; // { at, map: { user_id: 이름 }, admins: [user_id] }
+async function _loadStaffInfo() {
+  if (_staffNameCache && Date.now() - _staffNameCache.at < 5 * 60 * 1000) return _staffNameCache;
+  let list = [];
+  try { list = await abaAdminListUsers(); } catch (e) { list = []; }
+  const map = {};
+  const admins = [];
+  (Array.isArray(list) ? list : []).forEach((u) => {
+    if (!u || !u.user_id) return;
+    if (u.display_name || u.email) map[u.user_id] = String(u.display_name || u.email);
+    if ((u.role || "therapist") === "admin") admins.push(u.user_id);
+  });
+  const info = { at: Date.now(), map, admins };
+  if (Object.keys(map).length > 0) _staffNameCache = info;
+  return info;
+}
+async function _loadStaffNames() { return (await _loadStaffInfo()).map; }
+
+function HomeLinkPanel({ childId, childName, isAdmin }) {
   const [state, setState] = useState({ loading: true, error: "", rows: [] });
   const [open, setOpen] = useState(false);
 
@@ -8193,21 +8212,24 @@ function HomeLinkPanel({ childId, childName }) {
         const headers = await _authHeaders();
         const cid = encodeURIComponent(childId);
         // 예전 5분 가이드 보관함 + 지금 가정 자료 저장 목록(esdm_plans)을 함께 읽는다. 한쪽만 읽혀도 보여 준다.
-        const [r1, r2] = await Promise.all([
-          fetch(`${SUPABASE_URL}/rest/v1/gd_guides?child_id=eq.${cid}&select=guide_id,topic,created_at&order=created_at.desc&limit=50`, { headers }).catch(() => null),
-          fetch(`${SUPABASE_URL}/rest/v1/esdm_plans?child_id=eq.${cid}&select=id,title,created_at&order=created_at.desc&limit=50`, { headers }).catch(() => null),
+        // 선생님 화면은 지금 가정 자료 목록만 읽는다 (Supabase 규칙상 본인이 만든 것만 돌아옴). 예전 보관함은 원장님만.
+        const [r1, r2, names] = await Promise.all([
+          isAdmin ? fetch(`${SUPABASE_URL}/rest/v1/gd_guides?child_id=eq.${cid}&select=guide_id,topic,created_at&order=created_at.desc&limit=50`, { headers }).catch(() => null) : Promise.resolve(null),
+          fetch(`${SUPABASE_URL}/rest/v1/esdm_plans?child_id=eq.${cid}${isAdmin ? "" : "&user_id=eq." + encodeURIComponent((_getStoredSession()?.user?.id) || "-")}&select=id,title,created_at,user_id&order=created_at.desc&limit=50`, { headers }).catch(() => null),
+          isAdmin ? _loadStaffNames().catch(() => ({})) : Promise.resolve({}),
         ]);
         if ((!r1 || !r1.ok) && (!r2 || !r2.ok)) throw new Error("not ready");
         const a1 = r1 && r1.ok ? await r1.json().catch(() => []) : [];
         const a2 = r2 && r2.ok ? await r2.json().catch(() => []) : [];
         const rows = [
           ...(Array.isArray(a1) ? a1 : []),
-          ...(Array.isArray(a2) ? a2 : []).map(p => ({ guide_id: "p-" + p.id, topic: p.title || "가정 자료", created_at: p.created_at })),
+          ...(Array.isArray(a2) ? a2 : []).map(p => ({ guide_id: "p-" + p.id, topic: p.title || "가정 자료", created_at: p.created_at,
+            maker: isAdmin && p.user_id && names ? (names[p.user_id] || "") : "" })),
         ].sort((x, y) => String(y.created_at || "").localeCompare(String(x.created_at || ""))).slice(0, 50);
         if (alive) setState({ loading: false, error: "", rows });
       } catch (e) {
         // 다시 읽기에 실패하면 이미 받아 둔 목록은 그대로 둔다
-        if (alive) setState(prev => (prev.rows.length > 0 ? { ...prev, loading: false } : { loading: false, error: "가정 자료 쪽 준비(SQL)가 끝나면 여기에 보입니다.", rows: [] }));
+        if (alive) setState(prev => (prev.rows.length > 0 ? { ...prev, loading: false } : { loading: false, error: isAdmin ? "가정 자료 쪽 준비(SQL)가 끝나면 여기에 보입니다." : "목록을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.", rows: [] }));
       }
     };
     load();
@@ -8215,7 +8237,7 @@ function HomeLinkPanel({ childId, childName }) {
     const onVis = () => { if (document.visibilityState === "visible") load(); };
     document.addEventListener("visibilitychange", onVis);
     return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
-  }, [childId]);
+  }, [childId, isAdmin]);
 
   const rows = state.rows;
   const last = rows[0];
@@ -8242,6 +8264,7 @@ function HomeLinkPanel({ childId, childName }) {
             <div key={g.guide_id} style={{ display: "flex", gap: 12, padding: "7px 2px", borderBottom: "1px solid #f7eef1", fontSize: 13 }}>
               <span style={{ color: "#999", minWidth: 78, whiteSpace: "nowrap" }}>{_hlDate(g.created_at)}</span>
               <span style={{ color: "#333", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{g.topic}</span>
+              {isAdmin && g.maker ? <span style={{ color: "#888", whiteSpace: "nowrap" }}>{g.maker}</span> : null}
             </div>
           ))}
         </div>
@@ -8293,8 +8316,51 @@ async function _loadBipCases(force) {
   try { return await p; } finally { if (_bipCasesInFlight && _bipCasesInFlight.p === p) _bipCasesInFlight = null; }
 }
 
+// ★ [BIP 선생님 연결 2026-12] 원장님 카드용 — 원장님 본인 BIP + 선생님들 BIP(원장 전용 열람 admin_get_user_data_bip)를 합쳐 읽는다.
+//   읽기만 함. 2분 동안 같이 쓰고, BIP를 열었다 돌아오면 새로 받는다. 선생님 한 명이 실패해도 나머지는 그대로.
+let _bipAllCache = null; // { uid, at, list: [{ ...case, _ownerId }] }
+let _bipAllInFlight = null; // { uid, p } — 받는 중이면 같은 결과를 같이 쓴다
+async function _loadBipCasesAll() {
+  const u = await abaGetCurrentUser();
+  if (!u || !u.id) throw new Error("no user");
+  const c = _bipAllCache;
+  if (c && c.uid === u.id && c.at >= _bipOpenedAt && Date.now() - c.at < 2 * 60 * 1000) return { me: u.id, list: c.list };
+  if (_bipAllInFlight && _bipAllInFlight.uid === u.id) return { me: u.id, list: await _bipAllInFlight.p };
+  const p = _fetchBipCasesAll(u);
+  _bipAllInFlight = { uid: u.id, p };
+  try { return { me: u.id, list: await p }; } finally { if (_bipAllInFlight && _bipAllInFlight.p === p) _bipAllInFlight = null; }
+}
+async function _fetchBipCasesAll(u) {
+  const startedAt = Date.now();
+  // 원장님 본인 자료를 못 읽어도 선생님 자료는 보이게 (둘 다 못 읽으면 오류)
+  let ownOk = true;
+  let own = [];
+  try { own = await _loadBipCases(false); } catch (e) { ownOk = false; own = []; }
+  const all = (Array.isArray(own) ? own : []).map((k) => ({ ...k, _ownerId: u.id }));
+  let users = [];
+  try { users = await abaAdminListUsers(); } catch (e) { users = []; }
+  let allOk = Array.isArray(users) && users.length > 0; // 계정 목록·선생님 자료를 모두 읽었을 때만 2분 저장
+  const headers = await _authHeaders();
+  const others = (Array.isArray(users) ? users : []).filter((t) => t && t.user_id && t.user_id !== u.id);
+  const parts = await Promise.all(others.map(async (t) => {
+    try {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/admin_get_user_data_bip`, { method: "POST", headers, body: JSON.stringify({ target_user_id: t.user_id }) });
+      if (!r.ok) { allOk = false; return []; }
+      const rows = await r.json();
+      const row = (Array.isArray(rows) ? rows : []).find((x) => x && x.key === "cases");
+      if (!row || !row.value) return [];
+      const v = typeof row.value === "string" ? JSON.parse(row.value) : row.value;
+      return (Array.isArray(v) ? v : []).map((k) => ({ ...k, _ownerId: t.user_id }));
+    } catch (e) { allOk = false; return []; }
+  }));
+  parts.forEach((arr) => arr.forEach((k) => all.push(k)));
+  if (!ownOk && all.length === 0) throw new Error("read fail");
+  if (ownOk && allOk) _bipAllCache = { uid: u.id, at: startedAt, list: all };
+  return all;
+}
+
 function BipLinkPanel({ childId, childName, childBirth }) {
-  const [state, setState] = useState({ loading: true, error: "", kase: null });
+  const [state, setState] = useState({ loading: true, error: "", kases: [], names: {}, me: "" });
   const lastLoadRef = useRef(0);       // 마지막으로 받은 시각
 
   useEffect(() => {
@@ -8302,12 +8368,13 @@ function BipLinkPanel({ childId, childName, childBirth }) {
     const load = async () => {
       lastLoadRef.current = Date.now();
       try {
-        const list = await _loadBipCases(false);
-        const kase = (Array.isArray(list) ? list : []).find((c) => c && String(c.abaChildId || "") === String(childId)) || null;
-        if (alive) setState({ loading: false, error: "", kase });
+        const [res, names] = await Promise.all([_loadBipCasesAll(), _loadStaffNames().catch(() => ({}))]);
+        const list = res && Array.isArray(res.list) ? res.list : [];
+        const kases = list.filter((c) => c && String(c.abaChildId || "") === String(childId));
+        if (alive) setState({ loading: false, error: "", kases, names: names || {}, me: (res && res.me) || "" });
       } catch (e) {
         // 다시 읽기에 실패하면 이미 받아 둔 내용은 그대로 둔다
-        if (alive) setState((prev) => (prev.kase ? { ...prev, loading: false } : { loading: false, error: "BIP 자료를 불러오지 못했습니다.", kase: null }));
+        if (alive) setState((prev) => (prev.kases.length ? { ...prev, loading: false } : { loading: false, error: "BIP 자료를 불러오지 못했습니다.", kases: [], names: {}, me: "" }));
       }
     };
     load();
@@ -8322,32 +8389,52 @@ function BipLinkPanel({ childId, childName, childBirth }) {
   }, [childId]);
 
 
-  const k = state.kase;
-  const records = (k && Array.isArray(k.records)) ? k.records : [];
-  const asmts = (k && Array.isArray(k.assessments)) ? k.assessments : [];
-  // 기록 번호는 넣은 시각이라, 가장 큰 번호가 마지막으로 넣은 기록
-  const lastRecTs = records.reduce((m, r) => Math.max(m, Number(r && r.id) || 0), 0);
-  const days = lastRecTs ? Math.floor((Date.now() - lastRecTs) / 86400000) : null;
-  const stale = days !== null && days >= 14;
-  const scales = Array.from(new Set(asmts.map((a) => BIP_SCALE_LABEL[a && a.scaleId] || (a && a.scaleId)).filter(Boolean)));
-  const hasEdit = k ? Object.keys(k).some((key) => /^editedBip_/.test(key) && k[key]) : false;
-  const hasAi = k ? Object.keys(k).some((key) => /^aiBip_/.test(key) && k[key]) : false;
-
-  const planShort = !k ? "" : hasEdit ? "직접 고친 글" : hasAi ? "AI 생성본" : asmts.length ? "기본 문안" : "평가 전";
-  const brief = !k ? "" : [k.target || "목표행동 미설정", BIP_FUNC_LABEL[k.bipFunc] || (scales.length ? "기능 미선택" : ""), planShort].filter(Boolean).join(" · ");
-  const recText = days === null ? "" : days === 0 ? "기록 오늘" : `기록 ${days}일 전`;
+  const summary = (k) => {
+    const records = (k && Array.isArray(k.records)) ? k.records : [];
+    const asmts = (k && Array.isArray(k.assessments)) ? k.assessments : [];
+    const lastRecTs = records.reduce((m, r) => Math.max(m, Number(r && r.id) || 0), 0);
+    const days = lastRecTs ? Math.floor((Date.now() - lastRecTs) / 86400000) : null;
+    const stale = days !== null && days >= 14;
+    const scales = Array.from(new Set(asmts.map((a) => BIP_SCALE_LABEL[a && a.scaleId] || (a && a.scaleId)).filter(Boolean)));
+    const hasEdit = Object.keys(k || {}).some((key) => /^editedBip_/.test(key) && k[key]);
+    const hasAi = Object.keys(k || {}).some((key) => /^aiBip_/.test(key) && k[key]);
+    const planShort = hasEdit ? "직접 고친 글" : hasAi ? "AI 생성본" : asmts.length ? "기본 문안" : "평가 전";
+    const brief = [(k && k.target) || "목표행동 미설정", BIP_FUNC_LABEL[k && k.bipFunc] || (scales.length ? "기능 미선택" : ""), planShort].filter(Boolean).join(" · ");
+    const recText = days === null ? "" : days === 0 ? "기록 오늘" : `기록 ${days}일 전`;
+    return { brief, recText, stale };
+  };
+  // 만든 사람 이름: 선생님이 만든 것에는 늘, 원장님 본인 것은 여러 건일 때만 (1건이면 예전 모양 그대로)
+  const line = (k) => {
+    const m = summary(k);
+    const who = (k._ownerId === state.me && state.kases.length < 2) ? "" : (state.names[k._ownerId] || "");
+    return (
+      <>
+        {m.brief}
+        {m.recText ? <span style={{ color: m.stale ? "#B45309" : "#999", fontWeight: m.stale ? 700 : 400 }}> · {m.recText}{m.stale ? " (확인할 때)" : ""}</span> : null}
+        {who ? <span style={{ color: "#888" }}> · {who}</span> : null}
+      </>
+    );
+  };
+  const kases = state.kases;
 
   return (
     <div>
       <div style={LINK_ROW}>
         <b style={LINK_NAME}>📋 행동 지원 (BIP)</b>
         {state.loading ? <span style={{ fontSize: 12.5, color: "#999" }}>불러오는 중…</span>
-          : state.error && !k ? null
-          : !k ? <span style={{ fontSize: 12.5, color: "#999" }}>아직 없음</span>
-          : <span style={{ fontSize: 12.5, color: "#333" }}>{brief}
-              {recText ? <span style={{ color: stale ? "#B45309" : "#999", fontWeight: stale ? 700 : 400 }}> · {recText}{stale ? " (확인할 때)" : ""}</span> : null}</span>}
+          : state.error && !kases.length ? null
+          : !kases.length ? <span style={{ fontSize: 12.5, color: "#999" }}>아직 없음</span>
+          : kases.length === 1 ? <span style={{ fontSize: 12.5, color: "#333" }}>{line(kases[0])}</span>
+          : <span style={{ fontSize: 12.5, color: "#333" }}>{kases.length}건</span>}
       </div>
-      {state.error && !k ? <div style={{ fontSize: 12, color: "#999", padding: "0 0 8px" }}>{state.error}</div> : null}
+      {!state.loading && kases.length > 1 ? (
+        <div style={{ margin: "-4px 0 8px", display: "flex", flexDirection: "column", gap: 4 }}>
+          {kases.map((k, i) => (
+            <div key={(k._ownerId || "") + "-" + (k.id || i)} style={{ fontSize: 12.5, color: "#333", paddingLeft: 4 }}>{line(k)}</div>
+          ))}
+        </div>
+      ) : null}
+      {state.error && !kases.length ? <div style={{ fontSize: 12, color: "#999", padding: "0 0 8px" }}>{state.error}</div> : null}
     </div>
   );
 }
@@ -8356,19 +8443,136 @@ function BipLinkCard(props) {
   return <ToolFence key={props.childId}><BipLinkPanel {...props} /></ToolFence>;
 }
 
-/* ★ [도구 연결] 연결된 자료 카드 — 원장님 화면 전용. 가정 연계·BIP를 한 카드 안에 한 줄씩 (한 줄이 오류 나도 다른 줄은 그대로) */
-function LinkedToolsCard({ childId, childName, childBirth }) {
+/* ★ [도구 연결] 연결된 자료 카드 — 가정 연계·BIP를 한 카드 안에 한 줄씩 (한 줄이 오류 나도 다른 줄은 그대로)
+   ★ [가정 자료 연결 2026-12] 원장님: 가정 자료·BIP 두 줄 (관리자만 표시).
+      선생님: 원장님이 '가정 자료'를 켜 준 경우에만 카드가 생기고, 가정 자료 줄 하나만 (본인이 만든 자료만 보임). */
+function LinkedToolsCard({ childId, childName, childBirth, isAdmin }) {
+  const [teacherOk, setTeacherOk] = useState(false);
+  useEffect(() => {
+    if (isAdmin) return undefined;
+    let alive = true;
+    _loadMyAllowedApps().then((list) => { if (alive) setTeacherOk(Array.isArray(list) && list.includes("guide")); }).catch(() => {});
+    return () => { alive = false; };
+  }, [isAdmin]);
+  if (!isAdmin && !teacherOk) return null;
   return (
     <div style={{ ...CS, paddingTop: "0.9rem", paddingBottom: "0.6rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
         <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: PKD }}>🔗 연결된 자료</h3>
-        <span style={{ fontSize: 10, color: "#fff", background: PKD, borderRadius: 6, padding: "1px 6px" }}>관리자만</span>
+        {isAdmin && <span style={{ fontSize: 10, color: "#fff", background: PKD, borderRadius: 6, padding: "1px 6px" }}>관리자만</span>}
       </div>
-      <HomeLinkCard childId={childId} childName={childName} />
-      <div style={{ borderTop: "1px solid #f7eef1" }} />
-      <BipLinkCard childId={childId} childName={childName} childBirth={childBirth} />
+      <HomeLinkCard childId={childId} childName={childName} isAdmin={isAdmin} />
+      {isAdmin && <div style={{ borderTop: "1px solid #f7eef1" }} />}
+      {isAdmin && <BipLinkCard childId={childId} childName={childName} childBirth={childBirth} />}
     </div>
   );
+}
+
+/* ★ [가정 자료 현황 2026-12] 센터 대시보드(원장님 전용) — 선생님별로 만든 가정 자료를 모아 본다.
+   - 지금 가정 자료 저장 목록(esdm_plans)만 읽는다 (원장님은 Supabase 규칙상 모두 볼 수 있음). 읽기만 함.
+   - 예전 5분 가이드 보관함은 만든 사람이 없을 수 있어 여기서는 뺀다 (아이별 '연결된 자료'에는 그대로).
+   - 오류 울타리로 감싸, 문제가 생겨도 대시보드는 멈추지 않는다. */
+function _hmMonthStart(offset) {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth() + offset, 1).getTime();
+}
+function HomeMaterialStatusPanel({ kids }) {
+  const [state, setState] = useState({ loading: true, error: "", rows: [], names: {} });
+  const [period, setPeriod] = useState("this");
+  const [openMap, setOpenMap] = useState({});
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const headers = await _authHeaders();
+        const [r, info] = await Promise.all([
+          fetch(`${SUPABASE_URL}/rest/v1/esdm_plans?select=id,title,created_at,user_id,child_id&order=created_at.desc&limit=2000`, { headers }).catch(() => null),
+          _loadStaffInfo().catch(() => ({ map: {}, admins: [] })),
+        ]);
+        if (!r || !r.ok) throw new Error("not ready");
+        const rows = await r.json().catch(() => []);
+        if (alive) setState({ loading: false, error: "", rows: Array.isArray(rows) ? rows : [], names: info.map || {} });
+      } catch (e) {
+        if (alive) setState(prev => (prev.rows.length > 0 ? { ...prev, loading: false } : { ...prev, loading: false, error: "가정 자료 목록을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요." }));
+      }
+    };
+    load();
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
+  }, []);
+
+  const childName = {};
+  (Array.isArray(kids) ? kids : []).forEach((c) => { if (c && c.id) childName[c.id] = (c.info && c.info.name) || ""; });
+  const from = period === "this" ? _hmMonthStart(0) : period === "last" ? _hmMonthStart(-1) : _hmMonthStart(-2);
+  const to = period === "last" ? _hmMonthStart(0) : Infinity;
+  const inPeriod = (x) => { const t = Date.parse(x.created_at || ""); return !isNaN(t) && t >= from && t < to; };
+
+  const groups = {};
+  const lastAll = {};
+  state.rows.forEach((x) => {
+    const k = x.user_id || "";
+    if (!lastAll[k] || String(x.created_at || "") > lastAll[k]) lastAll[k] = String(x.created_at || "");
+    if (inPeriod(x)) (groups[k] = groups[k] || []).push(x);
+  });
+  // 2026-12-04 원장님 결정: 그 기간에 0건인 사람은 줄을 띄우지 않는다
+  const keys = Object.keys(groups);
+  const list = keys.map((k) => ({ k, name: state.names[k] || "(이름 모름)", items: groups[k] || [], last: lastAll[k] || "" }))
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name, "ko"));
+  const total = list.reduce((n, g) => n + g.items.length, 0);
+  const periodLabel = period === "this" ? "이번 달" : period === "last" ? "지난 달" : "최근 3개월";
+
+  return (
+    <div style={{ ...CS }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+        <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: PKD }}>🏠 가정 자료 현황</h3>
+        <span style={{ fontSize: 12, color: "#888" }}>{state.loading ? "불러오는 중…" : `${periodLabel} ${total}건`}</span>
+        <select value={period} onChange={(e) => setPeriod(e.target.value)}
+          style={{ marginLeft: "auto", fontSize: 12, padding: "4px 8px", borderRadius: 8, border: "1px solid #eadde2", fontFamily: "inherit", background: "#fff" }}>
+          <option value="this">이번 달</option>
+          <option value="last">지난 달</option>
+          <option value="3m">최근 3개월</option>
+        </select>
+      </div>
+      {state.error ? <div style={{ fontSize: 12, color: "#999" }}>{state.error}</div> : null}
+      {!state.loading && !state.error && list.length === 0 ? <div style={{ fontSize: 12.5, color: "#999" }}>{state.rows.length ? "이 기간에 만든 가정 자료가 없습니다." : "아직 만든 가정 자료가 없습니다."}</div> : null}
+      {list.map((g) => {
+        const open = !!openMap[g.k];
+        const kidCount = new Set(g.items.filter((x) => x.child_id).map((x) => x.child_id)).size;
+        const d = g.last ? daysSinceLocal(localDateOf(g.last)) : null;
+        const lastTxt = d == null ? "아직 없음" : d === 0 ? "마지막 오늘" : `마지막 ${d}일 전`;
+        return (
+          <div key={g.k || "none"} style={{ borderTop: "1px solid #f7eef1" }}>
+            <button onClick={() => g.items.length && setOpenMap((m) => ({ ...m, [g.k]: !m[g.k] }))}
+              style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "9px 2px", background: "transparent", border: "none", cursor: g.items.length ? "pointer" : "default", fontFamily: "inherit", fontSize: 13, textAlign: "left" }}>
+              <span style={{ color: "#bbb", width: 10 }}>{g.items.length ? (open ? "\u25be" : "\u25b8") : ""}</span>
+              <b style={{ minWidth: 64, color: "#333" }}>{g.name}</b>
+              <span style={{ color: g.items.length ? "#333" : "#B45309", fontWeight: g.items.length ? 400 : 700 }}>{g.items.length}건</span>
+              <span style={{ color: "#888" }}>{g.items.length ? `아이 ${kidCount}명 · ` : ""}{lastTxt}</span>
+            </button>
+            {open && g.items.length > 0 ? (
+              <div style={{ margin: "0 0 8px 20px", background: "#fdf8f9", borderRadius: 8, padding: "2px 10px" }}>
+                {g.items.map((x) => {
+                  const nm = !x.child_id ? "" : (childName[x.child_id] || "");
+                  return (
+                    <div key={x.id} style={{ display: "flex", gap: 12, padding: "7px 2px", borderBottom: "1px solid #f7eef1", fontSize: 13 }}>
+                      <span style={{ color: "#999", minWidth: 78, whiteSpace: "nowrap" }}>{_hlDate(x.created_at)}</span>
+                      <span style={{ minWidth: 64, color: nm ? "#333" : "#aaa", whiteSpace: "nowrap" }}>{!x.child_id ? "아이 미연결" : (nm || "목록에 없는 아이")}</span>
+                      <span style={{ color: "#555", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{x.title || "가정 자료"}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+function HomeMaterialStatusCard(props) {
+  return <ToolFence><HomeMaterialStatusPanel {...props} /></ToolFence>;
 }
 
 
@@ -13994,7 +14198,7 @@ export default function App() {
         {/* ★ [도구 연결] 앱 바로가기 줄 — 원장님은 모든 앱, 선생님은 원장님이 켜 준 앱만 (하나도 없으면 줄이 없음) */}
         {currentUser && activeChild && (
           <AdminToolRow childId={activeChild.id} childName={activeChild?.info?.name || ""} childBirth={activeChild?.info?.birth || ""}
-            childBehaviors={currentUser.role === "admin" ? _bipBehaviorNames(activeChild) : []} isAdmin={currentUser.role === "admin"} />
+            childBehaviors={_bipBehaviorNames(activeChild)} isAdmin={currentUser.role === "admin"} />
         )}
 
         {/* ═══ 탭 네비게이션 ═══ */}
@@ -14772,6 +14976,11 @@ export default function App() {
           );
         })()}
 
+        {/* ★ [가정 자료 현황 2026-12] 센터 대시보드 맨 아래 — 원장님 전용, 선생님별 가정 자료 (읽기만) */}
+        {tab === "dashboard" && currentUser?.role === "admin" && (
+          <HomeMaterialStatusCard kids={liveChildren(children)} />
+        )}
+
         {/* ═══════════════════════════════════════════════════ */}
         {/* TAB 1: 아동정보                                      */}
         {/* ═══════════════════════════════════════════════════ */}
@@ -15144,9 +15353,10 @@ export default function App() {
               />
             )}
 
-            {/* ★ [도구 연결] 연결된 자료 카드 — 원장님 화면 전용, 가정 연계(5분 가이드)·BIP를 읽기만 함 */}
-            {activeChild && currentUser?.role === "admin" && (
-              <LinkedToolsCard key={"linked-" + activeChild.id} childId={activeChild.id} childName={info.name || ""} childBirth={info.birth || ""} />
+            {/* ★ [도구 연결] 연결된 자료 카드 — 원장님: 가정 연계·BIP / 선생님: 가정 자료를 켜 준 경우 가정 자료 줄만. 읽기만 함 */}
+            {activeChild && currentUser && (
+              <LinkedToolsCard key={"linked-" + activeChild.id} childId={activeChild.id} childName={info.name || ""} childBirth={info.birth || ""}
+                isAdmin={currentUser.role === "admin"} />
             )}
 
             <div style={{ ...CS, background: "#fdf8f9", border: `1px solid ${PK}` }}>
