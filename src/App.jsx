@@ -8281,8 +8281,8 @@ function HomeLinkCard(props) {
   return <ToolFence key={props.childId}><HomeLinkPanel {...props} /></ToolFence>;
 }
 
-/* ★ [도구 연결] 행동 지원(BIP) 카드 — 원장님 화면 전용
-   - BIP 메이커에 원장님 계정으로 저장된 케이스 중, 이 아이와 연결된 것만 읽어서 보여 준다 (읽기만, 통합본 자료는 건드리지 않음).
+/* ★ [도구 연결] 행동 지원(BIP) 카드 — 원장님: 모든 선생님 BIP 중 이 아이 것(만든 사람 이름) / BIP를 켜 준 선생님: 본인 BIP 중 이 아이 것 (2026-12-04)
+   - BIP 메이커에 저장된 케이스 중, 이 아이와 연결된 것만 읽어서 보여 준다 (읽기만, 통합본 자료는 건드리지 않음).
    - 연결은 '이 아이 자료' 줄의 BIP 버튼으로 BIP를 열어 케이스를 만들 때 생긴다. */
 const BIP_FUNC_LABEL = { attention: "관심 끌기", escape: "회피·도피", sensory: "감각 자극", tangible: "선호물 획득", physical: "신체적 불편·통증" };
 const BIP_SCALE_LABEL = { FAST: "FAST", QABF: "QABF", MAS: "MAS" };
@@ -8359,7 +8359,7 @@ async function _fetchBipCasesAll(u) {
   return all;
 }
 
-function BipLinkPanel({ childId, childName, childBirth }) {
+function BipLinkPanel({ childId, childName, childBirth, isAdmin = false }) {
   const [state, setState] = useState({ loading: true, error: "", kases: [], names: {}, me: "" });
   const lastLoadRef = useRef(0);       // 마지막으로 받은 시각
 
@@ -8368,7 +8368,10 @@ function BipLinkPanel({ childId, childName, childBirth }) {
     const load = async () => {
       lastLoadRef.current = Date.now();
       try {
-        const [res, names] = await Promise.all([_loadBipCasesAll(), _loadStaffNames().catch(() => ({}))]);
+        // 선생님 화면: 본인 BIP만 읽는다 (원장 전용 열람·계정 목록은 부르지 않음)
+        const [res, names] = isAdmin
+          ? await Promise.all([_loadBipCasesAll(), _loadStaffNames().catch(() => ({}))])
+          : [await (async () => { const u = await abaGetCurrentUser(); const own = await _loadBipCases(false); return { me: (u && u.id) || "", list: (Array.isArray(own) ? own : []).map((k) => ({ ...k, _ownerId: (u && u.id) || "" })) }; })(), {}];
         const list = res && Array.isArray(res.list) ? res.list : [];
         const kases = list.filter((c) => c && String(c.abaChildId || "") === String(childId));
         if (alive) setState({ loading: false, error: "", kases, names: names || {}, me: (res && res.me) || "" });
@@ -8386,7 +8389,7 @@ function BipLinkPanel({ childId, childName, childBirth }) {
     };
     document.addEventListener("visibilitychange", onVis);
     return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
-  }, [childId]);
+  }, [childId, isAdmin]);
 
 
   const summary = (k) => {
@@ -8445,25 +8448,28 @@ function BipLinkCard(props) {
 
 /* ★ [도구 연결] 연결된 자료 카드 — 가정 연계·BIP를 한 카드 안에 한 줄씩 (한 줄이 오류 나도 다른 줄은 그대로)
    ★ [가정 자료 연결 2026-12] 원장님: 가정 자료·BIP 두 줄 (관리자만 표시).
-      선생님: 원장님이 '가정 자료'를 켜 준 경우에만 카드가 생기고, 가정 자료 줄 하나만 (본인이 만든 자료만 보임). */
+      선생님: 원장님이 켜 준 앱(가정 자료·BIP)의 줄만 보임 — 본인이 만든 자료만 (2026-12-04). */
 function LinkedToolsCard({ childId, childName, childBirth, isAdmin }) {
-  const [teacherOk, setTeacherOk] = useState(false);
+  // ★ [2026-12-04] 선생님: 원장님이 켜 준 앱(가정 자료·BIP)만 줄로 보임 — BIP 줄은 본인이 만든 BIP만
+  const [teacherApps, setTeacherApps] = useState([]);
   useEffect(() => {
     if (isAdmin) return undefined;
     let alive = true;
-    _loadMyAllowedApps().then((list) => { if (alive) setTeacherOk(Array.isArray(list) && list.includes("guide")); }).catch(() => {});
+    _loadMyAllowedApps().then((list) => { if (alive) setTeacherApps(Array.isArray(list) ? list : []); }).catch(() => {});
     return () => { alive = false; };
   }, [isAdmin]);
-  if (!isAdmin && !teacherOk) return null;
+  const showGuide = isAdmin || teacherApps.includes("guide");
+  const showBip = isAdmin || teacherApps.includes("bip");
+  if (!showGuide && !showBip) return null;
   return (
     <div style={{ ...CS, paddingTop: "0.9rem", paddingBottom: "0.6rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
         <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: PKD }}>🔗 연결된 자료</h3>
         {isAdmin && <span style={{ fontSize: 10, color: "#fff", background: PKD, borderRadius: 6, padding: "1px 6px" }}>관리자만</span>}
       </div>
-      <HomeLinkCard childId={childId} childName={childName} isAdmin={isAdmin} />
-      {isAdmin && <div style={{ borderTop: "1px solid #f7eef1" }} />}
-      {isAdmin && <BipLinkCard childId={childId} childName={childName} childBirth={childBirth} />}
+      {showGuide && <HomeLinkCard childId={childId} childName={childName} isAdmin={isAdmin} />}
+      {showGuide && showBip && <div style={{ borderTop: "1px solid #f7eef1" }} />}
+      {showBip && <BipLinkCard childId={childId} childName={childName} childBirth={childBirth} isAdmin={isAdmin} />}
     </div>
   );
 }
@@ -8573,6 +8579,111 @@ function HomeMaterialStatusPanel({ kids }) {
 }
 function HomeMaterialStatusCard(props) {
   return <ToolFence><HomeMaterialStatusPanel {...props} /></ToolFence>;
+}
+
+/* ★ [BIP 현황 2026-12-06] 센터 대시보드(원장님 전용) — 선생님별로 만든 BIP를 모아 본다. 가정 자료 현황과 같은 모양.
+   - 원장님 카드용 BIP 읽기(_loadBipCasesAll, 원장 전용 열람)를 그대로 쓴다. 읽기만 함.
+   - 만든 날은 BIP 메이커가 붙이는 번호(만든 순간)로 보고, 없으면 createdAt 날짜를 쓴다.
+   - 오류 울타리로 감싸, 문제가 생겨도 대시보드는 멈추지 않는다. */
+function _bipCreatedMs(k) {
+  const n = Number(k && k.id);
+  if (n > 1e12) return n;
+  const t = Date.parse(String((k && k.createdAt) || "").slice(0, 10) + "T00:00:00");
+  return isNaN(t) ? NaN : t;
+}
+function BipStatusPanel({ kids }) {
+  const [state, setState] = useState({ loading: true, error: "", rows: [], names: {} });
+  const [period, setPeriod] = useState("this");
+  const [openMap, setOpenMap] = useState({});
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const [res, names] = await Promise.all([_loadBipCasesAll(), _loadStaffNames().catch(() => ({}))]);
+        const rows = res && Array.isArray(res.list) ? res.list : [];
+        if (alive) setState({ loading: false, error: "", rows, names: names || {} });
+      } catch (e) {
+        if (alive) setState(prev => (prev.rows.length > 0 ? { ...prev, loading: false } : { ...prev, loading: false, error: "BIP 목록을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요." }));
+      }
+    };
+    load();
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
+  }, []);
+
+  const childName = {};
+  (Array.isArray(kids) ? kids : []).forEach((c) => { if (c && c.id) childName[c.id] = (c.info && c.info.name) || ""; });
+  const from = period === "all" ? 0 : period === "this" ? _hmMonthStart(0) : period === "last" ? _hmMonthStart(-1) : _hmMonthStart(-2);
+  const to = period === "last" ? _hmMonthStart(0) : Infinity;
+  const inPeriod = (k) => { const t = _bipCreatedMs(k); return !isNaN(t) && t >= from && t < to; };
+
+  const groups = {};
+  const lastAll = {};
+  state.rows.forEach((k) => {
+    const o = (k && k._ownerId) || "";
+    const t = _bipCreatedMs(k);
+    if (!isNaN(t) && (!lastAll[o] || t > lastAll[o])) lastAll[o] = t;
+    if (inPeriod(k)) (groups[o] = groups[o] || []).push(k);
+  });
+  const list = Object.keys(groups).map((o) => ({ o, name: state.names[o] || ((groups[o] || []).map((k) => k && k.owner).find(Boolean)) || "(이름 모름)", items: (groups[o] || []).slice().sort((a, b) => _bipCreatedMs(b) - _bipCreatedMs(a)), last: lastAll[o] || 0 }))
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name, "ko"));
+  const total = list.reduce((n, g) => n + g.items.length, 0);
+  const periodLabel = period === "all" ? "전체" : period === "this" ? "이번 달" : period === "last" ? "지난 달" : "최근 3개월";
+
+  return (
+    <div style={{ ...CS }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+        <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: PKD }}>🧩 BIP 현황</h3>
+        <span style={{ fontSize: 12, color: "#888" }}>{state.loading ? "불러오는 중…" : `${periodLabel} ${total}건`}</span>
+        <select value={period} onChange={(e) => setPeriod(e.target.value)}
+          style={{ marginLeft: "auto", fontSize: 12, padding: "4px 8px", borderRadius: 8, border: "1px solid #eadde2", fontFamily: "inherit", background: "#fff" }}>
+          <option value="this">이번 달</option>
+          <option value="last">지난 달</option>
+          <option value="3m">최근 3개월</option>
+          <option value="all">전체</option>
+        </select>
+      </div>
+      {state.error ? <div style={{ fontSize: 12, color: "#999" }}>{state.error}</div> : null}
+      {!state.loading && !state.error && list.length === 0 ? <div style={{ fontSize: 12.5, color: "#999" }}>{state.rows.length ? "이 기간에 만든 BIP가 없습니다." : "아직 만든 BIP가 없습니다."}</div> : null}
+      {list.map((g) => {
+        const open = !!openMap[g.o];
+        const kidCount = new Set(g.items.map((k) => String(k.abaChildId || k.name || k.id))).size;
+        const d = g.last ? daysSinceLocal(localDateOf(g.last)) : null;
+        const lastTxt = d == null ? "아직 없음" : d === 0 ? "마지막 오늘" : `마지막 ${d}일 전`;
+        return (
+          <div key={g.o || "none"} style={{ borderTop: "1px solid #f7eef1" }}>
+            <button onClick={() => setOpenMap((m) => ({ ...m, [g.o]: !m[g.o] }))}
+              style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "9px 2px", background: "transparent", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13, textAlign: "left" }}>
+              <span style={{ color: "#bbb", width: 10 }}>{open ? "\u25be" : "\u25b8"}</span>
+              <b style={{ minWidth: 64, color: "#333" }}>{g.name}</b>
+              <span style={{ color: "#333" }}>{g.items.length}건</span>
+              <span style={{ color: "#888" }}>{`아이 ${kidCount}명 · `}{lastTxt}</span>
+            </button>
+            {open ? (
+              <div style={{ margin: "0 0 8px 20px", background: "#fdf8f9", borderRadius: 8, padding: "2px 10px" }}>
+                {g.items.map((k) => {
+                  const nm = (k.abaChildId && childName[k.abaChildId]) || k.name || "";
+                  const t = _bipCreatedMs(k);
+                  return (
+                    <div key={String(k.id)} style={{ display: "flex", gap: 12, padding: "7px 2px", borderBottom: "1px solid #f7eef1", fontSize: 13 }}>
+                      <span style={{ color: "#999", minWidth: 78, whiteSpace: "nowrap" }}>{isNaN(t) ? "" : _hlDate(t)}</span>
+                      <span style={{ minWidth: 64, color: nm ? "#333" : "#aaa", whiteSpace: "nowrap" }}>{nm || "이름 없음"}</span>
+                      <span style={{ color: "#555", flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{k.target || "목표행동 미설정"}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+function BipStatusCard(props) {
+  return <ToolFence><BipStatusPanel {...props} /></ToolFence>;
 }
 
 
@@ -14979,6 +15090,11 @@ export default function App() {
         {/* ★ [가정 자료 현황 2026-12] 센터 대시보드 맨 아래 — 원장님 전용, 선생님별 가정 자료 (읽기만) */}
         {tab === "dashboard" && currentUser?.role === "admin" && (
           <HomeMaterialStatusCard kids={liveChildren(children)} />
+        )}
+
+        {/* ★ [BIP 현황 2026-12-06] 가정 자료 현황 바로 아래 — 원장님 전용, 선생님별 BIP (읽기만) */}
+        {tab === "dashboard" && currentUser?.role === "admin" && (
+          <BipStatusCard kids={liveChildren(children)} />
         )}
 
         {/* ═══════════════════════════════════════════════════ */}
@@ -26180,7 +26296,7 @@ function GrowthHistoryChart({ list }) {
 
 function ReportGeneratorSection({
   childId = null,         // ★ [생성 중 아동 바꿈] 누른 아동과 지금 아동이 다르면 결과를 버린다
-  isAdmin = false,        // ★ [BIP에서 가져오기] 원장님 화면에만 버튼
+  isAdmin = false,        // ★ [BIP에서 가져오기] 원장님 + BIP를 켜 준 선생님에게 버튼 (2026-12-04)
   periodLocked = false,   // ★ [그래프 복원 중] 보고 종료일 칸 잠금
   info, stos, domAvgs, reportPeriodStart, reportPeriodEnd, awaitingNewData,
   goalCards = [],   // ★ [7차 9번]
@@ -26194,17 +26310,26 @@ function ReportGeneratorSection({
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [memoAlert, setMemoAlert] = useState(null);
-  // ★ [BIP에서 가져오기] 원장님 화면 전용 — BIP의 표적행동·고른 기능만 가져온다 (빈도·추세·중재 기법은 직접 고름)
+  // ★ [BIP에서 가져오기] 원장님 + BIP를 켜 준 선생님 — 이 아이와 연결된 BIP의 표적행동·고른 기능만 가져온다 (빈도·추세·중재 기법은 직접 고름)
   const [bipNote, setBipNote] = useState(null); // { ok, text, cid }
   const [bipBusy, setBipBusy] = useState(false);
   useEffect(() => { setBipNote(null); }, [childId]);
+  // ★ [2026-12-04] 선생님도: 원장님이 BIP를 켜 준 선생님에게 버튼이 보이고, 원장님·선생님 모두 본인이 만든 이 아이 BIP에서만 가져온다
+  const [bipAllowed, setBipAllowed] = useState(false);
+  useEffect(() => {
+    if (isAdmin) return undefined;
+    let alive = true;
+    _loadMyAllowedApps().then((l) => { if (alive) setBipAllowed(Array.isArray(l) && l.includes("bip")); }).catch(() => {});
+    return () => { alive = false; };
+  }, [isAdmin]);
   const importFromBip = async () => {
     if (bipBusy || !childId) return;
     const cid = childId;
     setBipBusy(true);
     try {
+      // 원장님·선생님 모두: 본인이 만든 BIP 중 이 아이와 연결된 것에서만 가져온다 (원장 결정 2026-12-06)
       const list = await _loadBipCases(true);
-      const k = (Array.isArray(list) ? list : []).find((c) => c && String(c.abaChildId || "") === String(cid));
+      const k = (Array.isArray(list) ? list : []).find((c) => c && String(c.abaChildId || "") === String(cid)) || null;
       if (!k) { setBipNote({ ok: false, cid, text: "이 아이와 연결된 BIP가 없습니다. 위 '이 아이 자료' 줄의 📋 BIP로 먼저 만들어 주세요." }); return; }
       const name = String(k.target || "").trim();
       if (!name) { setBipNote({ ok: false, cid, text: "BIP에 표적행동이 아직 없습니다. BIP에서 먼저 적어 주세요." }); return; }
@@ -26699,8 +26824,8 @@ function ReportGeneratorSection({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: PKD }}>⚠️ 주요 도전적 행동</div>
             <div style={{ display: "flex", gap: 5 }}>
-            {isAdmin && childId && (
-              <button onClick={importFromBip} disabled={bipBusy} title="BIP의 표적행동과 고른 기능을 가져옵니다 (원장님 화면에만 보임)"
+            {(isAdmin || bipAllowed) && childId && (
+              <button onClick={importFromBip} disabled={bipBusy} title="이 아이와 연결된 BIP의 표적행동과 고른 기능을 가져옵니다"
                 style={{ fontSize: 10, padding: "3px 8px", background: "#EEF3FB", color: "#3E5F8A", border: "1px solid #C9DAF0", borderRadius: 6, cursor: bipBusy ? "default" : "pointer", fontFamily: "inherit", fontWeight: 700, opacity: bipBusy ? 0.6 : 1 }}>
                 {bipBusy ? "가져오는 중…" : "📋 BIP에서 가져오기"}
               </button>
