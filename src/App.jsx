@@ -3025,44 +3025,64 @@ function buildIepReferralReason(selected, info) {
   const catLabels = cats.map(c => CAT_NAMES[c]);
   let para1;
   if (catLabels.length === 1) {
-    para1 = `${fn}${은는(fn)} 현재 ${catLabels[0]} 면에서 발달적 지원이 필요하여, 개별화 교육 계획(IEP)을 세워 지도하고자 합니다.`;   // ★ [IEP 문장 정리 2026-12]
-  } else if (catLabels.length === 2) {
-    const conn = has받침(catLabels[0]) ? "과" : "와";
-    para1 = `${fn}${은는(fn)} 현재 ${catLabels[0]}${conn} ${catLabels[1]} 면에서 발달적 지원이 필요하여, 개별화 교육 계획(IEP)을 세워 지도하고자 합니다.`;
+    para1 = `현재 ${fn}에게는 ${catLabels[0]} 면에서 발달적 지원이 필요하여, 개별화 교육 계획(IEP)을 세워 지도하고자 합니다.`;   // ★ [IEP 문장 정리 2026-12]
   } else {
-    const front = catLabels.slice(0, -1).join(", ");
-    para1 = `${fn}${은는(fn)} 현재 ${front}, ${catLabels[catLabels.length - 1]} 전반에 걸쳐 지원이 필요하여, 개별화 교육 계획(IEP)을 세워 지도하고자 합니다.`;   // ★ 다 적었으므로 '등' 뺌
+    // ★ [IEP 문장 5차] 영역 이름은 아래 줄마다 나오므로 첫 문장에서는 되풀이하지 않는다
+    para1 = `현재 ${fn}에게는 다음과 같은 면에서 발달적 지원이 필요하여, 개별화 교육 계획(IEP)을 세워 지도하고자 합니다.`;
   }
 
-  // ★ [22-① 반복] 항목 3개 이상인 묶음마다 "등 여러 어려움이 함께 관찰되고 있습니다"가 붙었다 — 종결용처럼 두 번째부터 짧게 맺는다
-  let manyCount = 0;
-  // ★ [IEP 문장 3차] 문장 끝 "관찰되고 있습니다"가 여섯 번 이어졌다 — 끝맺음을 돌려 쓴다
-  let endIdx = 0;
-  const END = ["관찰되고 있습니다", "나타납니다", "보입니다", "있습니다"];
-  // ★ [문장 3차] '상태·부족·어려움'으로 끝나는 말 뒤에는 "보입니다"가 어색하다("…필요한 상태가 보입니다") — 건너뛴다
-  const nextEnd = (last = "") => { let e = END[(endIdx++) % END.length]; while ((e === "보입니다" || e === "있습니다") && /(상태|부족|어려움)$/.test(last)) e = END[(endIdx++) % END.length]; return e; };
-  const buildCatSentence = (cat, descs, isFirst) => {
-    const catName = CAT_NAMES[cat];
-    const prefix = isFirst ? (cats.length === 1 ? "구체적으로는" /* ★ [IEP 2차] 첫 문장과 같은 '○○ 면에서'가 두 번 */ : `구체적으로 ${catName} 면에서`) : `${catName} 면에서는`;
-    if (descs.length === 1) {
-      return `${prefix} ${descs[0]}${이가(descs[0])} ${nextEnd(descs[0])}.`;
-    }
-    if (descs.length === 2) {
-      return `${prefix} ${descs[0]}${has받침(descs[0]) ? "과" : "와"} ${descs[1]}${이가(descs[1])} 함께 ${nextEnd(descs[1])}.`;   // ★ [IEP 문장 정리 2026-12] ", 그리고" → 와/과
-    }
-    const front = descs.slice(0, -1).join(", ");
-    manyCount++;
-    return manyCount === 1
-      ? `${prefix} ${front}, ${descs[descs.length - 1]}${이가(descs[descs.length - 1])} 함께 ${nextEnd(descs[descs.length - 1])}.`
-      : `${prefix} ${front}, ${descs[descs.length - 1]}${이가(descs[descs.length - 1])} ${nextEnd(descs[descs.length - 1])}.`;
+  // ★ [IEP 문장 5차 2026-12-16] 칩마다 제 서술어를 갖게 하고(명사 나열 "…어려움, …부족이 함께 관찰되고 있습니다" 없앰),
+  //    영역이 둘 이상이면 영역마다 한 줄씩 "· 의사소통: …" 으로 적는다(원장님 결정 A). 칩 12개를 다 골라도 읽기 쉽게.
+  const CL = {
+    "표현 언어 지연":        ["원하는 것을 말로 전달하는 데 어려움이 있고", "원하는 것을 말로 전달하는 데 어려움이 있습니다"],
+    "수용 언어 지연":        ["주변 사람의 말이나 지시를 이해하는 데 시간이 걸리고", "주변 사람의 말이나 지시를 이해하는 데 시간이 걸립니다"],
+    "비구어/제한된 발성":   ["발성 자체가 적어 의사 표현이 매우 제한적이고", "발성 자체가 적어 의사 표현이 매우 제한적입니다"],
+    "또래 상호작용 어려움": ["또래와 어울리거나 협동 놀이를 하는 데 어려움이 있고", "또래와 어울리거나 협동 놀이를 하는 데 어려움이 있습니다"],
+    "눈맞춤·공동주의 부족":["눈을 맞추며 상호작용하거나 함께 한곳을 보는 행동(공동 주의)이 부족하고", "눈을 맞추며 상호작용하거나 함께 한곳을 보는 행동(공동 주의)이 부족합니다"],
+    "사회적 단서 이해 부족":["표정·몸짓 같은 사회적 신호를 잘 알아차리지 못하고", "표정·몸짓 같은 사회적 신호를 잘 알아차리지 못합니다"],
+    "도전 행동":             ["원하는 대로 되지 않거나 좌절할 때 도전 행동이 나타나고", "원하는 대로 되지 않거나 좌절할 때 도전 행동이 나타납니다"],
+    "자기자극·상동 행동":  ["반복적인 자기자극 행동으로 활동 참여에 방해를 받고", "반복적인 자기자극 행동으로 활동 참여에 방해를 받습니다"],
+    "변화·전환 어려움":    ["환경이나 일과가 바뀌면 적응하기 힘들어하고", "환경이나 일과가 바뀌면 적응하기 힘들어합니다"],
+    "자조 기술 부족":        ["식사, 옷 입기, 화장실 사용 등 일상생활 기술을 또래만큼 혼자 해내기 어렵고", "식사, 옷 입기, 화장실 사용 등 일상생활 기술을 또래만큼 혼자 해내기 어렵습니다"],
+    "학습 준비 부족":        ["착석하기와 따라 하기 같은 기본 행동이 아직 부족하고", "착석하기와 따라 하기 같은 기본 행동이 아직 부족합니다"],
+    "감각 처리 어려움":      ["특정 감각 자극에 지나치게 민감하거나 둔하게 반응해 일상 활동에 참여하기 어렵고", "특정 감각 자극에 지나치게 민감하거나 둔하게 반응해 일상 활동에 참여하기 어렵습니다"]
   };
-
-  const catSentences = cats.map((cat, idx) => buildCatSentence(cat, byCategory[cat], idx === 0));
-  const para2 = catSentences.join(" ");
+  const _merged = selected.includes("표현 언어 지연") && selected.includes("비구어/제한된 발성");
+  const clauseByCat = {};
+  CAT_ORDER.forEach(c => { clauseByCat[c] = []; });
+  if (_merged) clauseByCat.lang.push(["원하는 것을 말로 전달하기 어렵고 발성 자체도 적어 의사 표현이 매우 제한적이고", "원하는 것을 말로 전달하기 어렵고 발성 자체도 적어 의사 표현이 매우 제한적입니다"]);
+  selected.forEach(label => {
+    if (!CL[label] || !KEY_DESC[label]) return;
+    if (_merged && (label === "표현 언어 지연" || label === "비구어/제한된 발성")) return;
+    clauseByCat[KEY_DESC[label].cat].push(CL[label]);
+  });
+  // ★ [IEP 문장 5차] "~고, ~고, ~습니다"처럼 길게 이어지지 않게 — 두 개일 때만 "~고"로 잇고, 셋 이상이거나 합친 문장이 끼면 문장을 나눈다
+  const _MERGED_T = "원하는 것을 말로 전달하기 어렵고 발성 자체도 적어 의사 표현이 매우 제한적입니다";
+  const joinClauses = (arr) => (arr.length === 2 && !arr.some(c => c[1] === _MERGED_T))
+    ? `${arr[0][0]}, ${arr[1][1]}.`
+    : arr.map(c => c[1]).join(". ") + ".";
+  const para2 = cats.length === 1
+    ? `구체적으로는 ${joinClauses(clauseByCat[cats[0]])}`
+    : "\n" + cats.map(c => `· ${CAT_NAMES[c]}: ${joinClauses(clauseByCat[c])}`).join("\n") + "\n";
 
   const para3 = `본 IEP에서는 ${fn}의 발달 수준과 강점을 토대로 목표를 세우고, 회기마다 모은 자료로 진행 상황을 확인합니다.`;   // ★ [IEP 문장 3차] 첫 문장도 "지도하고자 합니다"였다
 
-  return [para1, para2, para3].join(" ");
+  // ★ [IEP 문장 5차] 한 영역에 한두 개만 골랐으면 근거를 앞에 두고 쓴다
+  const _causal = (c) => c
+    .replace(/있고$/, "있어").replace(/걸리고$/, "걸려").replace(/제한적이고$/, "제한적이어서")
+    .replace(/부족하고$/, "부족하여").replace(/못하고$/, "못하여").replace(/나타나고$/, "나타나")
+    .replace(/받고$/, "받아").replace(/힘들어하고$/, "힘들어하여").replace(/어렵고$/, "어려워");
+  if (cats.length === 1) {
+    const _cl = clauseByCat[cats[0]];
+    const _ok = _cl.length === 1 || (_cl.length === 2 && !_cl.some(c => c[1] === _MERGED_T));
+    if (_ok && _cl.every(c => _causal(c[0]) !== c[0])) {
+      // ★ [IEP 문장 5차] 두 문장으로 — "현재 수아는 …어려움이 있어 의사소통 면에서 발달적 지원이 필요합니다. 이에 …"
+      //    (한 문장으로 쓰면 "수아는 … 지도하고자 합니다"로 아이가 지도하는 것처럼 읽혔다)
+      const _reason = _cl.length === 1 ? _causal(_cl[0][0]) : `${_cl[0][0]}, ${_causal(_cl[1][0])}`;
+      return `현재 ${fn}${은는(fn)} ${_reason} ${catLabels[0]} 면에서 발달적 지원이 필요합니다. 이에 개별화 교육 계획(IEP)을 세워 지도하고자 합니다. ${para3}`;
+    }
+  }
+  return cats.length === 1 ? [para1, para2, para3].join(" ") : `${para1}${para2}${para3}`;
 }
 
 function buildIepHomeCollab(selected, info) {
@@ -3080,23 +3100,24 @@ function buildIepHomeCollab(selected, info) {
   const 은는 = (w) => has받침(w) ? "은" : "는";
 
   const KEY_DESC = {
-    "센터 학습 가정 연계":      { cat: "reinforce", desc: `센터에서 새로 익힌 기술을 가정에서도 꾸준히 연습할 수 있도록, 가정에서 활용할 방법을 안내합니다` },   // ★ [IEP 문장 3차] 주간 공유는 아래 칩과 겹쳐 뺌
-    "긍정적 강화 일관성":         { cat: "reinforce", desc: `센터와 가정에서 같은 방식으로 칭찬하고 강화하여, ${fn}${이가(fn)} 배운 기술을 확실히 익히고 다른 곳에서도 쓸 수 있도록 협력합니다` },
-    "일상 루틴 안에서 연습":     { cat: "routine",   desc: `식사·옷 입기·놀이 등 ${fn}의 일과 속에서 학습 목표를 연습할 수 있도록, 활동별로 구체적인 방법을 안내합니다` },
-    "보호자 직접 시연 안내":     { cat: "routine",   desc: `회기 후 가정에서 하는 방법을 보호자께 직접 보여 드리고, 가정에서 연습할 핵심 기술을 함께 점검합니다` },
+    "센터 학습 가정 연계":      { cat: "reinforce", desc: `센터에서 쓰는 지시어와 도움 주는 방법을 가정에도 알려 드려, 집에서도 같은 방식으로 지도하실 수 있도록 합니다` },   // ★ [IEP 문장 3차] 주간 공유는 아래 칩과 겹쳐 뺌
+    "긍정적 강화 일관성":         { cat: "reinforce", desc: `센터와 가정에서 칭찬과 강화를 일관되게 하여, ${fn}${이가(fn)} 배운 기술이 자리 잡고 다른 곳에서도 쓰일 수 있도록 돕습니다` },
+    "일상 루틴 안에서 연습":     { cat: "routine",   desc: `식사·옷 입기·놀이 등 ${fn}의 일과 속에서 학습 목표를 연습할 수 있도록, 활동별로 구체적인 방법을 알려 드립니다` },
+    "보호자 직접 시연 안내":     { cat: "routine",   desc: `회기가 끝난 뒤 집에서 해 볼 활동을 보호자께 직접 보여 드리고, 집중할 핵심 기술을 함께 정합니다` },
     "주간 진행 상황 공유":       { cat: "communication", desc: `매주 ${fn}의 진행 상황과 기록을 보호자와 나누며, 변화를 함께 살피고 다음 목표를 논의합니다` },
-    "관찰 일지 활용":             { cat: "communication", desc: `보호자께서 가정에서 보신 변화나 어려웠던 상황을 회기 시작 때 말씀해 주시면, 회기 기록과 함께 살펴봅니다` },
-    "구조화된 환경 마련":         { cat: "environment",   desc: `가정에서도 ${fn}${이가(fn)} 안정적으로 배우고 쉴 수 있도록, 시각적 일정표와 환경 구성 방법을 안내합니다` },
-    "또래 만남 기회 확대":         { cat: "environment",   desc: `${fn}${이가(fn)} 배운 사회적 기술을 또래와도 쓸 수 있도록, 가정과 동네에서 또래와 어울릴 기회를 조금씩 늘리는 방법을 안내합니다` }
+    "관찰 일지 활용":             { cat: "communication", desc: `보호자께서 집에서 보신 모습이나 어려웠던 상황을 수업 시작 때 말씀해 주시면, 회기 기록과 함께 확인합니다` },
+    "구조화된 환경 마련":         { cat: "environment",   desc: `가정에서도 ${fn}${이가(fn)} 안정적으로 배우고 쉴 수 있도록, 시각적 일정표와 환경 구성 방법을 함께 마련합니다` },
+    "또래 만남 기회 확대":         { cat: "peer",          desc: `${fn}${이가(fn)} 배운 사회적 기술을 또래 관계에서도 쓰도록, 가정과 동네에서 친구와 어울릴 기회를 조금씩 늘려 갈 방법을 함께 찾습니다` }   // ★ [IEP 문장 5차] 환경과 다른 내용이라 소제목을 따로
   };
 
   const CAT_NAMES = {
     reinforce:     "센터·가정 일관성",
-    routine:       "일상 루틴 통합",
+    routine:       "일상 속 연습",
     communication: "지속적 소통",
-    environment:   "환경 조성"
+    environment:   "예측할 수 있는 환경",
+    peer:          "또래 만남"
   };
-  const CAT_ORDER = ["reinforce", "routine", "communication", "environment"];
+  const CAT_ORDER = ["reinforce", "routine", "communication", "environment", "peer"];
 
   const byCategory = {};
   selected.forEach(label => {
@@ -3109,7 +3130,8 @@ function buildIepHomeCollab(selected, info) {
   const cats = CAT_ORDER.filter(c => byCategory[c]);
   if (cats.length === 0) return "";
 
-  const intro = `${fn}의 IEP 목표 달성을 위해서는 센터의 체계적 중재와 가정의 일관된 지원이 병행되어야 합니다. 이를 위해 본 센터는 보호자와 다음과 같이 협력합니다.`;
+  // ★ [IEP 문장 5차] 소제목을 내용에 맞춤 — '일상 속 연습'(루틴·시연 공통), '예측할 수 있는 환경', '또래 만남'은 따로
+  const intro = `${fn}의 IEP 목표를 이루려면 센터의 지도와 가정의 일관된 지원이 함께 필요합니다. 이를 위해 본 센터는 보호자와 다음과 같이 협력합니다.`;
 
   const buildCatPara = (cat, descs) => {
     const heading = `▸ ${CAT_NAMES[cat]}`;
@@ -3119,7 +3141,7 @@ function buildIepHomeCollab(selected, info) {
 
   const catParagraphs = cats.map(c => buildCatPara(c, byCategory[c]));
 
-  const closing = `이러한 협력을 통해 ${fn}${이가(fn)} IEP 목표를 안정적으로 달성하고, 배운 기술을 일상에서도 쓸 수 있도록 돕고자 합니다.`;   // ★ [IEP 문장 3차] 주어·서술어
+  const closing = `이러한 협력을 통해 ${fn}${이가(fn)} IEP 목표를 안정적으로 달성하도록 돕고자 합니다.`;   // ★ [IEP 문장 3차] 주어·서술어
 
   return `${intro}\n\n${catParagraphs.join("\n\n")}\n\n${closing}`;
 }
@@ -3140,21 +3162,21 @@ function buildIepRecommendations(selected, info) {
   const _inst = _band === "toddler" ? "어린이집" : _band === "preschool" ? "어린이집·유치원" : _band === "school" ? "학교" : "어린이집·유치원·학교 등 교육기관";
 
   const KEY_DESC = {
-    "정기 진행 점검":           { cat: "monitoring", desc: `IEP 목표 달성도를 정기적으로 점검하고, 필요 시 목표나 중재 전략을 조정합니다` },   // ★ [IEP 문장 3차] 센터에 정해진 주기가 없어 숫자를 뺌
-    "데이터 기반 진행도 평가":  { cat: "monitoring", desc: `회기 기록을 바탕으로 목표별 달성 여부를 판단하고, 진전이 더딘 목표는 교수 방법을 바꿉니다` },   // ★ [IEP 문장 3차] 측정 방법 칸과 같은 말이었다
-    "마일스톤 재평가":          { cat: "monitoring", desc: `6개월마다 IEP 수립 때 사용한 평가 도구로 다시 평가합니다` },   // ★ [IEP 문장 3차] 센터엔 학기가 없고, VB-MAPP을 안 쓴 아동에게도 나왔다
-    "타 영역 전문가 협력":      { cat: "collab",     desc: `필요 시 언어치료·작업치료 등 다른 분야 전문가와 협력하여 ${fn}의 발달을 여러 측면에서 지원합니다` },
+    "정기 진행 점검":           { cat: "monitoring", desc: `IEP 목표 달성도를 정기적으로 점검하고, 필요하면 목표나 중재 전략을 조정합니다` },   // ★ [IEP 문장 3차] 센터에 정해진 주기가 없어 숫자를 뺌
+    "데이터 기반 진행도 평가":  { cat: "monitoring", desc: `회기 기록을 바탕으로 목표별 달성 여부를 판단하고, 진전이 더딘 목표는 교수 방법을 조정합니다` },   // ★ [IEP 문장 3차] 측정 방법 칸과 같은 말이었다
+    "마일스톤 재평가":          { cat: "monitoring", desc: `6개월마다 IEP 수립 때와 같은 도구로 다시 평가합니다` },   // ★ [IEP 문장 3차] 센터엔 학기가 없고, VB-MAPP을 안 쓴 아동에게도 나왔다
+    "타 영역 전문가 협력":      { cat: "collab",     desc: `필요하면 작업치료·감각통합 등 다른 분야 전문가와 협력하여 여러 측면에서 돕습니다` },   // ★ [IEP 문장 5차] 센터에서 언어치료를 직접 하므로 예시에서 뺌(원장님 결정 G)
     // ★ [26 나이별 기관] 만 나이로 기관 이름을 고른다
-    "교육기관 연계":            { cat: "collab",     desc: `${fn}${이가(fn)} ${_inst}에 다니는 경우, 해당 기관과 정보를 나누고 협력하여 일관된 지원이 이루어지도록 합니다` },   // ★ [IEP 문장 3차] 기관에 다니지 않는 아동도 있다
-    "확장 목표 단계적 도입":    { cat: "future",     desc: `현재 목표를 이루는 대로 다음 목표를 차례로 도입합니다` },
-    "자연 환경 일반화 단계":    { cat: "future",     desc: `센터에서 익힌 기술이 안정되면, 일상 속 여러 장소에서도 쓰도록 이어 갑니다` },
-    "보호자 교육 워크숍":       { cat: "education",  desc: `필요할 때 보호자 상담과 가정 지도 방법 안내를 제공하여, 가정에서도 효과적으로 지원하실 수 있도록 돕습니다` }
+    "교육기관 연계":            { cat: "collab",     desc: (_band === "school" || _band === "preschool") ? `${fn}${이가(fn)} 다니는 ${_band === "preschool" ? "어린이집이나 유치원" : _inst}${has받침(_inst) ? "과" : "와"} 정보를 나누어 같은 방향으로 지도합니다` : `${fn}${이가(fn)} ${_inst}에 다니는 경우, 해당 기관과 정보를 나누어 같은 방향으로 지도합니다` },   // ★ [IEP 문장 5차] 만 4세 이상은 다니는 것으로 보고 조건을 뗌   // ★ [IEP 문장 3차] 기관에 다니지 않는 아동도 있다
+    "확장 목표 단계적 도입":    { cat: "future",     desc: `현재 목표를 이루는 대로 다음 단계 과제를 차례로 도입합니다` },
+    "자연 환경 일반화 단계":    { cat: "future",     desc: `센터에서 익힌 기술이 안정되면 촉구와 강화를 점차 줄이고, 다른 사람과 장소에서도 스스로 해내도록 지도합니다` },   // ★ [IEP 문장 5차] 측정 방법 칸의 "생활하는 곳에서도 쓸 수 있도록"과 겹쳐 바꿈
+    "보호자 교육 워크숍":       { cat: "education",  desc: `필요할 때 보호자 상담을 진행하여, 가정에서 어려움을 겪는 상황에 맞춘 지도 방법을 함께 다룹니다` }
   };
 
   const CAT_NAMES = {
-    monitoring: "진행도 점검 체계",
+    monitoring: "목표 진행 점검",
     collab:     "전문가·기관 협력",
-    future:     "앞으로의 계획",
+    future:     "다음 단계 계획",   // ★ [IEP 문장 5차] 큰 제목 "향후 지원 계획"과 같은 말이 겹쳐 바꿈
     education:  "보호자 교육"
   };
   const CAT_ORDER = ["monitoring", "collab", "future", "education"];
@@ -3167,6 +3189,13 @@ function buildIepRecommendations(selected, info) {
     byCategory[item.cat].push(item.desc);
   });
 
+  // ★ [IEP 문장 5차] '정기 진행 점검'과 '데이터 기반 진행도 평가'를 함께 고르면 같은 말이 두 번 — 한 문장으로
+  if (selected.includes("정기 진행 점검") && selected.includes("데이터 기반 진행도 평가") && byCategory.monitoring) {
+    const _a = KEY_DESC["정기 진행 점검"].desc, _b = KEY_DESC["데이터 기반 진행도 평가"].desc;
+    const _i = byCategory.monitoring.indexOf(_a);
+    byCategory.monitoring = byCategory.monitoring.filter(d => d !== _a && d !== _b);
+    byCategory.monitoring.splice(Math.max(0, Math.min(_i, byCategory.monitoring.length)), 0, `회기 기록을 바탕으로 목표별 달성 여부를 정기적으로 점검하고, 진전이 더딘 목표는 목표 수준이나 교수 방법을 조정합니다`);
+  }
   const cats = CAT_ORDER.filter(c => byCategory[c]);
   if (cats.length === 0) return "";
 
@@ -3801,6 +3830,93 @@ function buildFinalGrowth(goals, info, stos) {
 // ★ [IEP 문장 3차 2026-12] 번역투·단정·'양육자' 고정 문구·반복을 고침 (영어 병기는 그대로)
 // ★ [IEP 문장 정리 2026-12] '가능성' 표현·근거 없는 숫자·'가장 시급' 겹침·'지시 수용'·문법·끝맺음 반복을 고침
 const IEP_OBSERVATION_PHRASES = {
+  eyeContact: {
+    full: {
+      strength: "아동은 신체적·언어적 촉구가 주어지면 짧게 시선을 맞추며, 익숙한 어른과 1:1로 있을 때는 그 어른의 얼굴을 간헐적으로 바라보아, 사람에게 관심을 두는 기초는 있는 것으로 보입니다. 다만 스스로 시선을 맞추는 모습은 아직 관찰되지 않아, 강화를 활용해 시선 맞추기를 늘리고 사회적 주의(social attention)의 토대를 단계적으로 마련하고자 합니다.",
+      improvement: "아동은 스스로 눈을 맞추는 모습이 관찰되지 않으며, 신체적·언어적 촉구가 있을 때만 잠시 시선이 맞습니다. 이름을 부르거나 사회적 단서를 주어도 사람 쪽을 바라보는 일이 드물어, 사물보다 사람에게 관심을 돌리는 데 어려움이 있는 것으로 보입니다. 시선 맞추기는 사회적 주의와 공동 주의(joint attention)의 선행 기술이므로, 좋아하는 것을 보상으로 활용해 이를 우선하여 가르칩니다."
+    },
+    partial: {
+      strength: "아동은 이름을 부르면 잠시 시선을 맞추며, 익숙한 놀이나 선호 활동 중에는 짧게라도 시선을 유지하려는 시도가 관찰됩니다. 어른이 표정이나 목소리로 크게 반응해 줄 때 눈맞춤이 비교적 안정적으로 나타나, 사회적 보상에 반응하는 기초가 있는 것으로 보입니다. 앞으로 여러 상호작용 상황에서 시선을 유지하는 시간을 늘리고, 이를 공동 주의 행동으로 이어 가도록 지도합니다.",
+      improvement: "아동은 이름을 부르면 간헐적으로 시선을 맞추나 지속 시간이 매우 짧고, 비선호 활동이나 학습 상황에서는 눈을 피하는 모습이 관찰됩니다. 특히 새로운 환경이나 여러 자극이 한꺼번에 주어지는 상황에서는 눈길이 자주 벗어나, 사회적 주의와 공동 주의(joint attention)로 나아가기 위한 지원이 더 필요한 단계로 보입니다. 시선을 유지하는 시간을 늘리고, 표정·몸짓 같은 비언어적 단서를 보고 반응하는 사회적 참조 행동을 가르치고자 합니다."
+    },
+    independent: {
+      strength: "아동은 어른을 향해 스스로 시선을 맞추며, 사회적 참조(social referencing)와 공동 주의 행동이 꾸준히 관찰됩니다. 낯선 상황에서는 어른의 표정을 살피고 그에 따라 행동을 정하는 모습도 관찰되어, 상호작용의 기초가 잘 갖추어진 것으로 보입니다. 앞으로 또래나 여러 사람이 있는 환경에서도 이를 이어 가고, 더 정교한 비언어적 의사소통 행동을 늘려 가고자 합니다.",
+      improvement: "아동은 스스로 시선을 맞추는 모습이 안정적으로 관찰되나, 이를 또래 여럿이나 낯선 사람과 함께하는 상황으로 넓혀 가야 하는 단계입니다. 특히 그룹 활동이나 새로운 환경에서는 눈맞춤이 일정하지 않습니다. 여러 상황에서도 시선을 맞추고, 또래와 어울리는 가운데 사회적 참조 행동을 늘려 가고자 합니다."
+    }
+  },
+  requesting: {
+    full: {
+      strength: "아동은 신체적 촉구가 함께 주어지면 원하는 물건을 향해 손을 내밀거나 어른에게 다가가기도 합니다. 좋아하는 음식이나 장난감을 얻으려는 동기가 뚜렷하여, 이를 활용하면 맨드(Mand, 요구하기)를 가르칠 수 있을 것으로 보입니다. 앞으로 좋아하는 물건부터 간단한 몸짓이나 음성으로 요구하도록 가르치고, 요구하는 물건과 활동을 점차 넓혀 가고자 합니다.",
+      improvement: "아동은 스스로 요구를 표현하는 모습이 관찰되지 않으며, 신체적 촉구가 있을 때만 비언어적 반응을 보입니다. 원하는 물건이 눈앞에 있어도 의사소통 시도가 거의 나타나지 않아, 기능적 의사소통(functional communication)의 기초를 마련하는 데 중점을 둡니다. 아동이 좋아하는 것을 활용해 요구하려는 동기를 높이고 단순 맨드(Mand)부터 가르치며, 그림 교환(PECS)이나 보완대체의사소통(AAC) 같은 보조 수단의 도입도 검토합니다."
+    },
+    partial: {
+      strength: "아동은 필요한 물건이나 활동이 있을 때 주로 손 잡아끌기나 손짓으로 요구를 표현하며, 간헐적으로 눈맞춤이 함께 나타납니다. 이런 표현이 꾸준하여 전달하려는 의도(communicative intent)는 분명해 보입니다. 앞으로 손짓 대신 음성이나 그림 교환처럼 더 분명한 방법으로 요구하는 맨드(Mand)를 익히고, 이를 쓰는 상대도 넓혀 가는 것이 다음 과제입니다.",
+      improvement: "아동은 손 잡아끌기나 손 내밀기 같은 몸짓으로 요구하는 단계에 머물러 있어, 음성이나 그림 교환으로 요구하는 자발적 맨드(Mand)를 익히는 것이 다음 과제입니다. 몸짓 외에 쓸 수 있는 표현 수단이 아직 적어, 익숙하지 않은 사람이나 장소에서는 뜻이 잘 전달되지 않습니다. 그림 카드나 짧은 말로 요구할 기회를 늘리고, 이를 쓰는 상황과 상대를 넓혀 가는 체계적 중재가 필요합니다."
+    },
+    independent: {
+      strength: "아동은 단어나 짧은 말로 스스로 요구하며, 여러 강화제와 활동에 대한 맨드(Mand)가 다양하게 나타납니다. 익숙한 어른뿐 아니라 처음 보는 사람에게도 먼저 요구합니다. 앞으로 평균발화길이(MLU)를 늘리고, 정보를 묻는 맨드(\"어디?\", \"누가?\")와 도움 요청처럼 다양한 요구 기능을 익히도록 지도합니다.",
+      improvement: "아동은 단순 맨드는 스스로 할 수 있으나, 평균발화길이(MLU)를 늘리고 여러 상황에서도 쓰도록 하는 것이 필요한 단계입니다. 특히 정보 요청·도움 요청처럼 더 복잡한 의사소통 기능은 아직 제한적입니다. 여러 단어로 문장을 만들고, 질문·도움 요청·거절 등 의사소통 기능을 늘리며, 또래에게도, 여러 환경에서도 스스로 요구하도록 지도합니다."
+    }
+  },
+  following: {
+    full: {
+      strength: "아동은 신체적 촉구와 시각적 단서가 함께 주어지면 익숙한 일과 속 간단한 지시를 일부 수행합니다. 어른이 동작으로 시범을 보이면 수행이 더 잘 나타나, 청자 반응(listener responding)의 기초가 마련되고 있습니다. 앞으로 시각적 단서와 신체적 촉구를 점차 줄이면서, 단일 지시를 스스로 수행하도록 돕고자 합니다.",
+      improvement: "아동은 음성 지시에 대한 반응이 거의 관찰되지 않으며, 신체적 촉구가 있을 때에만 일부 수행합니다. 이름을 불러도 꾸준히 돌아보지 않아, 말소리와 사람에게 주의를 기울이는 청자 반응의 기초부터 익혀야 하는 단계입니다. 호명에 돌아보는 연습부터 시작하여, 시각적·신체적 촉구로 단일 지시를 수행하도록 지도하고자 합니다."
+    },
+    partial: {
+      strength: "아동은 익숙한 단일 지시에 비교적 일관되게 반응하며, 시각적 단서가 함께 주어지면 새로운 지시도 일부 수행합니다. 익숙한 일과에서는 어른이 말로만 지시해도 수행하는 항목이 여럿 있어, 청자 어휘(listener vocabulary)의 기초가 갖추어지고 있습니다. 앞으로 2단계 지시와 새로운 지시를 따르고, 여러 사람의 지시에도 반응하도록 이끌고자 합니다.",
+      improvement: "아동은 익숙한 단일 지시는 수행하나 2단계 지시나 처음 듣는 요청에는 어려움을 보여, 따를 수 있는 지시가 아직 한정적입니다. 또한 말하는 사람이나 장소가 바뀌면 익숙한 요청에도 반응이 일정하지 않습니다. 2단계·복합 지시와 새로운 지시를 수행하고, 여러 사람·장소에서도 반응하도록 지도하고자 합니다."
+    },
+    independent: {
+      strength: "아동은 시각적 단서나 신체적 촉구 없이 말만 듣고도 단일·2단계 지시를 스스로 수행하며, 여러 환경과 사람의 지시에 안정적으로 반응합니다. 앞으로 3단계 이상 복합 지시와 사회적 상황 속 간접 지시를 이해하고, 또래 그룹 활동 안에서도 따르는 것을 목표로 합니다.",
+      improvement: "아동은 단일·2단계 지시는 안정적으로 수행하나, 복합 지시와 사회적 상황 속 지시까지 따르도록 범위를 넓혀 가는 것이 필요합니다. 특히 간접 지시(\"이것 좀 도와줄래?\")나 여러 정보가 담긴 지시에서는 정확도가 떨어집니다. 3단계 이상 복합 지시와 간접·사회적 지시를 이해하고, 그룹 활동 안에서도 따르는 것을 목표로 합니다."
+    }
+  },
+  attention: {
+    full: {
+      strength: "아동은 눈에 띄는 자극이나 좋아하는 활동에는 짧게 주의를 기울이며, 안정적인 환경에서는 잠시나마 집중을 이어 갑니다. 어른의 정서적 반응이나 강화제가 함께 있을 때 그 시간이 일시적으로 길어져, 주의 집중의 기초가 있는 것으로 보입니다. 앞으로 학습 회기에서 집중하는 시간을 조금씩 늘리고, 활동 사이에 주의를 옮기는 힘을 기르는 것을 목표로 합니다.",
+      improvement: "아동은 주변 자극에 주의가 쉽게 흐트러져 오래 이어지지 않으므로, 학습에 참여할 만큼 주의를 유지하는 힘부터 길러야 합니다. 강한 강화제가 있어도 활동이나 자극이 바뀌면 곧 관심이 다른 데로 옮겨 갑니다. 좋아하는 보상을 활용해 집중 시간을 조금씩 늘리고, 주변 자극을 정리하며, 시각적 일정표로 스스로 조절하도록 돕는 것이 적절합니다."
+    },
+    partial: {
+      strength: "아동은 관심 있는 활동에는 비교적 잘 집중하며, 짧은 학습 회기에서는 어른의 안내에 따라 과제에 참여합니다. 강화제를 함께 쓰면 참여가 꾸준히 이어져, 배우는 데 필요한 주의 능력의 기초가 갖추어지고 있는 것으로 보입니다. 앞으로 비선호 활동에서도 주의를 유지하고, 활동 사이를 매끄럽게 옮기며, 그룹 안에서도 집중하는 것을 목표로 합니다.",
+      improvement: "아동은 좋아하는 활동에는 집중하나 하기 싫은 활동에서는 자리를 피하려 하므로, 그런 과제에서도 집중을 이어 가는 힘을 기르는 것이 중요합니다. 특히 학습 요구가 더해지면 주의 이탈과 회피가 함께 보입니다. 어려운 과제에도 머무를 수 있도록 돕고, 회피가 일어나는 상황을 살펴 대응하며, 학습 시간을 조금씩 늘리는 체계적 중재가 적절합니다."
+    },
+    independent: {
+      strength: "아동은 여러 활동에서 스스로 주의를 집중하고 유지하며, 학습 회기 동안 안정적으로 참여합니다. 새로운 자극이나 어려운 과제에서도 주의가 흐트러지는 일이 적어, 학습의 바탕이 되는 주의 능력과 자기조절(self-regulation)의 기초가 갖추어진 것으로 보입니다. 앞으로 그룹 환경, 주변 자극이 많은 상황, 또래 활동 안에서도 주의를 유지하도록 지도합니다.",
+      improvement: "아동은 1:1 상황에서는 안정적으로 주의를 집중하나, 그룹 상황이나 주변 자극이 많은 환경에서는 아직 집중이 이어지지 않습니다. 특히 또래 활동 중에는 주의가 자주 흐트러집니다. 그룹 환경에서도 어른의 말과 과제에 주의를 기울이고, 주변 소리나 움직임에 흔들리지 않고 과제에 머물며, 또래 활동 안에서도 집중하도록 단계적으로 지도합니다."
+    }
+  },
+  imitation: {
+    full: {
+      strength: "아동은 손 흔들기나 박수 치기 같은 익숙한 동작을 눈여겨보며 따라 하려는 시도를 보입니다. 어른이 시범을 보이고 신체적 촉구를 함께 주면 동작을 일부 모방하여, 따라 하며 배우는 능력을 갖추어 가는 단계입니다. 앞으로 신체적 촉구를 점차 줄이면서 간단한 동작을 스스로 따라 하도록 하고, 사물을 활용한 행동 모방으로 넓혀 가는 것이 다음 과제입니다.",
+      improvement: "아동은 스스로 모방하는 모습이 거의 관찰되지 않으며, 신체적 촉구가 있을 때만 동작을 일부 따라 합니다. 따라 하기는 사회적 학습과 언어 발달의 핵심 선행 기술이므로, 이를 먼저 익히도록 합니다. 칭찬과 보상을 함께 주며 간단한 동작 따라 하기를 가르치고, 시범을 바라보는 주의를 기르며, 사물을 활용한 행동 모방으로 점차 넓혀 가는 중재가 필요합니다."
+    },
+    partial: {
+      strength: "아동은 노래나 게임 상황에서 익숙한 동작을 따라 하며, 사물을 활용한 간단한 동작 모방도 관찰됩니다. 어른의 시범을 보고 스스로 따라 하려는 시도가 꾸준하고, 이미 익힌 동작도 여럿 있습니다. 앞으로 새로운 동작과 입 모양·말소리, 또래의 행동까지 따라 하도록 이끌고자 합니다.",
+      improvement: "아동은 익숙한 동작은 따라 할 수 있으나, 새로운 동작이나 입 모양·말소리는 아직 따라 하기 어려워합니다. 특히 시범이 빠르거나 여러 동작이 이어지면 정확도가 떨어집니다. 앞으로 새로운 동작과 입 모양, 말소리를 모방하고, 또래를 보고 배우는 힘을 기르는 것이 적절합니다."
+    },
+    independent: {
+      strength: "아동은 여러 동작·말·놀이 행동을 스스로 따라 하고, 이를 통해 새로운 것을 배우는 모습이 안정적으로 관찰됩니다. 새로운 시범도 바로 따라 하여, 모방으로 배우고 사회성을 키울 준비가 되어 있습니다. 앞으로 여러 동작을 이어서 모방하고, 또래를 따라 하면서 놀이를 넓혀, 가상놀이(pretend play) 같은 상징적 모방으로 나아가는 것이 다음 과제입니다.",
+      improvement: "아동은 동작 하나를 따라 하는 단순 모방은 스스로 할 수 있으나, 더 복잡한 모방은 아직 익혀 가는 단계입니다. 특히 여러 동작을 이어서 하거나 또래의 행동을 스스로 따라 하는 것은 아직 제한적입니다. 연속 동작을 모방하고, 또래를 따라 하며 놀이를 배우고, 가상놀이와 상징적 표현을 익히는 것이 다음 과제입니다."
+    }
+  },
+  selfCare: {
+    full: {
+      strength: "아동은 식사나 정리 같은 일과에서 어른의 도움을 받아 간단한 동작에 참여하며, 익숙한 환경에서는 협조적입니다. 특히 신체적 촉구와 시각적 단서가 함께 주어지면 식사 도구를 쓰거나 간단히 정리하는 동작을 해내어, 일상생활 적응 행동(adaptive behavior)의 기초를 다지고 있습니다. 앞으로 강화를 활용해 간단한 자조기술을 가르치고, 여러 단계를 이어서 하도록 행동 연쇄(behavior chaining)를 도입하며, 익숙한 일과 안에서 스스로 하는 부분을 늘려 가고자 합니다.",
+      improvement: "아동은 또래 수준에 비해 자조기술 수행이 제한적이어서 대부분의 일상 활동에서 어른의 전적인 도움이 필요합니다. 식사·옷 입기·위생 등 일상의 기본 기술을 먼저 익히는 것을 목표로 합니다. 간단한 동작부터 보상과 함께 가르치고, 행동 연쇄를 도입하며, 시각적 일정표로 일과를 구조화하여 지도하고자 합니다."
+    },
+    partial: {
+      strength: "아동은 시각적 단서나 부분적인 도움이 주어지면 식사·정리 같은 일상 활동과 전환 상황에 협조적으로 참여하며, 일부 자조기술을 수행합니다. 익숙한 일과 안에서는 스스로 해내는 자조 동작이 여럿 있어, 적응 행동의 기초가 갖추어지고 있습니다. 앞으로 자조기술을 혼자 해내고, 활동을 바꿀 때도 안내에 따라 안정적으로 옮겨 가며, 새로운 환경이나 바뀐 일과에서도 수행하도록 돕고자 합니다.",
+      improvement: "아동은 일부 자조기술은 도움을 받아 수행하나, 혼자 하거나 활동이 바뀔 때는 어려움을 보입니다. 특히 새로운 활동이나 일과 변화가 있으면 도움에 더 기대는 모습을 보입니다. 행동 연쇄로 자조기술의 단계를 하나씩 익혀 혼자 해내고, 활동을 바꿀 때도 안내에 따라 안정적으로 옮겨 가며, 새로운 환경에서도 수행하는 것을 목표로 합니다."
+    },
+    independent: {
+      strength: "아동은 식사·정리 등 기본적인 자조기술을 혼자 수행하며, 활동을 바꾸거나 규칙을 따를 때도 안정적입니다. 일과 전반에서 스스로 하는 힘이 갖추어져 있어, 학습과 사회 참여의 바탕이 될 것으로 보입니다. 앞으로 새로운 환경에서도 자조기술을 수행하고, 사회적 규칙을 따르며, 또래 활동과 집단 일정 안에서도 스스로 관리하는 것이 다음 과제입니다.",
+      improvement: "아동은 익숙한 환경에서는 자조기술을 안정적으로 수행하나, 낯선 장소나 집단 활동, 일정이 바뀐 상황에서는 유연하게 대처하기 어려워합니다. 새로운 환경에서도 자조기술을 수행하고, 집단 규칙을 따르며, 또래 활동 안에서도 스스로 관리하도록 돕고자 합니다."
+    }
+  }
+};
+// ★ [IEP 문장 5차 2026-12-16] 12-16 아침에 올린 버튼 문장 — 그 사이 칸에 넣은 글도 버튼 글로 알아보도록 남겨 둔다
+const IEP_OBSERVATION_PHRASES_PREV2 = {
   eyeContact: {
     full: {
       strength: "아동은 신체적·언어적 촉구가 주어지면 짧게 시선을 맞추며, 익숙한 어른과 1:1로 있을 때는 그 어른의 얼굴을 간헐적으로 바라봅니다. 이는 사람에게 관심을 두는 기초가 있음을 시사합니다. 다만 스스로 시선을 맞추는 모습은 아직 관찰되지 않아, 강화를 활용해 시선 맞추기를 늘리고 사회적 주의(social attention)의 토대를 단계적으로 마련할 필요가 있습니다.",
@@ -5171,12 +5287,17 @@ function groupColonAreas(names) {
   });
   return order.map(h => {
     const subs = map[h].filter(Boolean);
-    return subs.length === 0 ? h : `${h}(${subs.join(" / ")})`;   // ★ [IEP 문장 3차] "어른 혹은 친구·친구"가 깨진 이름처럼 읽혔다 — 쉼표로 나눈다
+    // ★ [IEP 문장 5차] 하위 이름은 쉼표로 나눈다 — '어른 혹은 친구'와 '친구'는 서로 다른 영역이므로 둘 다 적는다
+    // 한 하위 이름이 다른 이름 안에 들어 있으면('어른 혹은 친구'와 '친구') 묶지 않고 따로 적는다 — "사회기술(어른 혹은 친구), 사회기술(친구)"
+    if (subs.length >= 2) return subs.map(t => `${h}(${t})`).join(", ");   // 머리글 영역 수와 맞도록 하위 영역마다 따로 적는다
+    return subs.length === 0 ? h : `${h}(${subs.join("·")})`;   // ★ [IEP 문장 3차] "어른 혹은 친구·친구"가 깨진 이름처럼 읽혔다 — 쉼표로 나눈다
   });
 }
 function iepAreaList(names) {
   const arr = (names || []).filter(Boolean);
-  return arr.length <= 5 ? arr.join("·") : `${arr.slice(0, 5).join("·")} 등 ${arr.length}개`;
+  // ★ [IEP 문장 5차] 이름 안에 가운뎃점이 있으면('시각적 수행·매칭') 영역 구분을 쉼표로 — 영역 수가 틀려 보였다
+  const sep = arr.some(n => String(n).includes("·")) ? ", " : "·";
+  return arr.length <= 5 ? arr.join(sep) : `${arr.slice(0, 5).join(sep)} 등 ${arr.length}개`;
 }
 
 // ★ [IEP 영역 이름 하나로] 같은 영역이 옛 이름과 새 이름으로 갈려 IEP에 두 칸으로 찍혔다.
@@ -5194,6 +5315,18 @@ const ELCAR_IEP_AREA_NAME = (() => {
   });
   return m;
 })();
+// ★ [IEP 문장 5차] 평가 시작일(없으면 오늘) 기준 만 나이. 생년월일이 없으면 -1
+function iepAgeYears(info) {
+  const b = String((info && info.birth) || "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!b) return -1;
+  const r = String((info && info.evalStart) || "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const n = new Date();
+  const ref = r ? { y: +r[1], m: +r[2], d: +r[3] } : { y: n.getFullYear(), m: n.getMonth() + 1, d: n.getDate() };
+  let age = ref.y - +b[1];
+  if (ref.m < +b[2] || (ref.m === +b[2] && ref.d < +b[3])) age--;
+  return age;
+}
+
 function iepGoalArea(g) {
   const d = (g && typeof g.domain === "string") ? g.domain : "";
   const src = (g && g.source) || "ELCAR";
@@ -5205,9 +5338,15 @@ function iepGoalArea(g) {
   }
   if (d && src === "VB-MAPP") {
     const base = cleanDomainKey(d).replace(/\s*\([^()]*\)\s*$/, "").trim();
+    // ★ [IEP 문장 5차] 커리큘럼 설명에 쓴 우리말 이름을 영역 이름에도 붙인다(설명은 '요구(Mand)'인데 목표 쪽은 '맨드'만 있었다)
+    const _VB_KO = { "맨드": "맨드(요구)", "택트": "택트(명명)", "에코익": "에코익(따라 말하기)", "인트라버벌": "인트라버벌(묻는 말에 대답하기)",
+      "시지각 기술과 샘플매칭": "시각적 수행·매칭", "LRFFC": "기능·특성·범주 청자 반응(LRFFC)", "청자반응": "청자 반응",
+      "사회적 행동": "사회성", "사회성 행동과 사회적 놀이": "사회성" };
+    const _nm = VBMAPP_GRID_NAME_ALIAS[base] || base;
+    if (_VB_KO[_nm]) return _VB_KO[_nm];
     if (VBMAPP_GRID_NAME_ALIAS[base]) return VBMAPP_GRID_NAME_ALIAS[base];
   }
-  return iepDomainName(d);
+  return String(iepDomainName(d) || "").replace(/옷입기/g, "옷 입기");   // ★ [IEP 문장 5차] 띄어쓰기(보여 줄 때만)
 }
 // ★ [영역 영역] 선생님이 '학습영역'처럼 이름에 '영역'을 넣어 둔 경우 "학습영역 영역"이 되지 않게 한다.
 function withAreaWord(list) {
@@ -5293,8 +5432,14 @@ function generateCurriculumDescription(source, items, allGoals) {
 
   if (source === "ELCAR") {
     const domainList = iepAreaList(domains);
-    if (domainCount === 1 && domainList) return `ELCAR에서 ${withAreaWord(domainList)} 목표 ${goalCount}개를 선정하였습니다.`;
-    return `ELCAR에서 ${goalCount}개 목표(${domainCount}개 영역)를 ${endOf(tailOf())}`;   // ★ [문장 3차] 머리글 "N개 목표 · M개 영역"과 순서를 맞춤
+    if (domainCount === 1 && domainList) return `ELCAR에서 ${withAreaWord(domainList)}의 목표 ${goalCount}개를 선정하였습니다.`;
+    // ★ [IEP 문장 5차] 영역이 3개 이하면 머리글("2개 목표 · 2개 영역")을 되풀이하지 않고 영역 이름을 적는다
+    if (domainCount <= 3 && domainList) {
+      // 영역별 개수를 모두 적는 경우엔 영역 이름을 두 번 쓰지 않게 "화자 2개·학습능력 1개"로 한 번만
+      if (topIsAll && domainCount >= 2) return `ELCAR에서 목표 ${goalCount}개를 선정하였으며, 영역별로는 ${topDomains.map(([n, c]) => `${n} ${c}개`).join("·")}입니다.`;
+      return `ELCAR에서 ${withAreaWord(domainList)}의 목표 ${goalCount}개를 ${endOf(tailOf())}`;
+    }
+    return `ELCAR에서 ${domainCount}개 영역의 목표 ${goalCount}개를 ${endOf(tailOf())}`;   // ★ [IEP 문장 5차] 어순을 다른 문장과 맞춤 · ★ [문장 3차] 머리글 "N개 목표 · M개 영역"과 순서를 맞춤
   }
 
   if (source === "VB-MAPP") {
@@ -5313,7 +5458,8 @@ function generateCurriculumDescription(source, items, allGoals) {
   if (source === "ESDM") {
     // ★ [ESDM 이름 맞추기] 아래 목록 제목(목표의 영역)과 같은 이름을 쓴다
     const esdmDomains = groupColonAreas(domains);   // ★ [17 ESDM 이름] 앞말이 같은 영역은 묶어서(영역 수는 원래 개수로)
-    const esdmList = esdmDomains.length <= 5 ? esdmDomains.join("·") : `${esdmDomains.slice(0, 5).join("·")} 등 ${domains.length}개`;
+    const _esep = esdmDomains.some(n => /[·(]/.test(String(n))) ? ", " : "·";   // ★ [IEP 문장 5차] 괄호·가운뎃점이 든 이름은 쉼표로 나눔
+    const esdmList = esdmDomains.length <= 5 ? esdmDomains.join(_esep) : `${esdmDomains.slice(0, 5).join(_esep)} 등 ${domains.length}개`;
     if (!esdmList) return `ESDM 체크리스트에서 항목 ${goalCount}개를 목표로 선정하였습니다.`;
     const _colonNm = (n) => String(n).replace(/^([^:：]+)[:：]\s*(.+)$/, (m0, h, t) => `${h.trim()}(${t.trim()})`);   // ★ [5차 21번]
     return `ESDM 체크리스트에서 ${withAreaWord(esdmList)}의 항목 ${goalCount}개를 목표로 ${endOf(tailOf(_colonNm))}`;
@@ -5337,8 +5483,9 @@ function iepObsJudgedLevels(observations, levels, childName) {
     if (!lv || !txt) return;
     const ph = (IEP_OBSERVATION_PHRASES[k] || {})[lv] || {};
     const phPrev = (IEP_OBSERVATION_PHRASES_PREV[k] || {})[lv] || {};   // ★ [IEP 문장 정리 2026-12] 예전 예시 문구로 넣은 칸도 버튼 글로 본다
+    const phPrev2 = (IEP_OBSERVATION_PHRASES_PREV2[k] || {})[lv] || {};   // ★ [IEP 문장 5차]
     const cands = [];
-    [...Object.values(ph), ...Object.values(phPrev)].forEach(raw => {
+    [...Object.values(ph), ...Object.values(phPrev), ...Object.values(phPrev2)].forEach(raw => {
       if (!raw) return;
       cands.push(norm(raw));
       if (childName) cands.push(norm(personalizeText(raw, childName)));
@@ -5378,73 +5525,27 @@ function generateObservationSummary(observations, levels, childName = "") {   //
     return "";
   }
 
-  const fullRatio = fullList.length / total;
-  const independentRatio = independentList.length / total;
+  // ★ [IEP 문장 5차 2026-12-16] 종합 요약을 한 가지 틀로 — 강점(자발) → 부분 → 초기(전적) → 지도 방향 순서.
+  //    예전엔 단계 비율에 따라 세 틀로 갈라져 순서가 바뀌고, 전적 영역이 있어도 "학습의 바탕이 안정적으로 갖추어져"라고 하거나
+  //    보호자 협력 칸과 같은 "가정과 센터가 같은 방식으로 강화하면…"이 붙었다.
   const sentences = [];
-
-  // ★ [IEP 문장 3차 2026-12] 주어·서술어 맞춤('관찰 결과는 … 단계에 해당'), 일부 영역으로 아이 전체를 판정하던 문장을 영역으로 한정,
-  //    수준이 섞이면 '확립된 단계'·'정교화' 문장을 빼고, '부분' 영역 문장은 문단 끝으로 옮김
-  const _pureFull = partialList.length === 0 && independentList.length === 0;
-  const _pureInd = partialList.length === 0 && fullList.length === 0;
-  if (fullList.length >= 4 || fullRatio >= 0.6) {
-    const list = fullList.slice(0, 4).join("·");
-    const _allSix = fullList.length === CATEGORIES.length;
-    const _onlyJudged = filledCategories.length > total && fullList.length === total;
-    sentences.push(_allSix
-      ? `종합적으로 본 아동은 관찰한 여섯 영역 모두에서 기초를 익히는 초기 단계에 있으며, 신체적·언어적 촉구가 주어지면 부분적으로 반응합니다.`
-      : (_onlyJudged || fullList.length <= 4)
-      ? `종합적으로 본 아동은 ${fullList.join("·")} 영역에서 기초를 익히는 초기 단계에 있으며, 신체적·언어적 촉구가 주어지면 부분적으로 반응합니다.`
-      : `종합적으로 본 아동은 ${list} 등 주요 영역에서 기초를 익히는 초기 단계에 있으며, 신체적·언어적 촉구가 주어지면 부분적으로 반응합니다.`);
-    sentences.push(_pureFull && total >= 3
-      ? `아동이 좋아하는 것을 활용해 배우려는 동기를 높이고 간단한 행동부터 가르치는 것이 학습의 출발점이 됩니다.`
-      : `아동이 좋아하는 것을 활용해 배우려는 동기를 높이고 간단한 행동부터 가르치는 것이 학습의 출발점이 됩니다.`);
-    sentences.push(`스스로 수행하도록 이끌기 위해 기초 기술을 집중적으로 지도하고, 촉구는 단계적으로 줄이며, 일관되게 강화하는 전략이 필요합니다.`);
-    if (independentList.length > 0) {
-      sentences.push(`${independentList.join("·")} 영역은 스스로 수행하는 모습이 관찰되어, 학습 동기를 이끄는 데 활용할 수 있습니다.`);
-    }
-    if (partialList.length > 0) {
-      sentences.push(`${partialList.join("·")} 영역은 단서나 부분적인 도움이 주어지면 수행이 가능한 단계입니다.`);
-    }
-  }
-  else if (independentList.length >= 4 || independentRatio >= 0.6) {
-    const list = independentList.slice(0, 5).join("·");
-    const _allSix = independentList.length === CATEGORIES.length;
-    const _onlyJudged = filledCategories.length > total && independentList.length === total;
-    sentences.push(_allSix
-      ? `종합적으로 본 아동은 관찰한 여섯 영역 모두에서 스스로 수행하는 모습이 관찰되며, 학습의 바탕이 안정적으로 갖추어져 있습니다.`
-      : (_onlyJudged || independentList.length <= 5)
-      ? `종합적으로 본 아동은 ${independentList.join("·")} 영역에서 스스로 수행하는 모습이 관찰${total >= 3 ? "되며, 학습의 바탕이 안정적으로 갖추어져 있습니다" : "됩니다"}.`   // ★ [문장 3차] 두 칸만 보고 '학습의 바탕'을 판정하지 않는다
-      : `종합적으로 본 아동은 ${list} 등 대부분의 영역에서 스스로 수행하는 모습이 관찰되며, 학습의 바탕이 안정적으로 갖추어져 있습니다.`);
-    if (_pureInd && total >= 3) {
-      sentences.push(`새로운 자극과 환경에서도 해내기, 그리고 더 정교한 사회적·인지적 기술로 넓혀 가는 것이 다음 발달 과제로 적합합니다.`);
-    }
-    if (partialList.length > 0) {
-      sentences.push(`${partialList.join("·")} 영역은 부분적인 도움과 함께 수행이 가능한 단계로, 꾸준히 해내기와 여러 상황에서 해내기를 단기 목표로 삼습니다.`);
-    }
-    if (fullList.length > 0) {
-      sentences.push(`${fullList.join("·")} 영역은 기초를 익히는 초기 단계로, 강점 영역과 연계하여 균형 있게 발달하도록 돕습니다.`);
-    }
-    sentences.push(_pureInd && total >= 3
-      ? `향후 중재는 사회적 의사소통을 다듬고, 자기조절 능력을 넓히며, 또래 관계 안에서 스스로 하는 모습을 늘리는 데 초점을 둡니다. 가정과 센터가 같은 방식으로 강화하면 배운 기술이 여러 상황에서 안정적으로 쓰일 것으로 기대됩니다.`
-      : `가정과 센터가 같은 방식으로 강화하면 배운 기술이 여러 상황에서 안정적으로 쓰일 것으로 기대됩니다.`);
-  }
-  else {
-    if (independentList.length > 0) {
-      sentences.push(`종합적으로 본 아동은 ${independentList.join("·")} 영역에서 스스로 수행하는 모습이 관찰되며, 이 영역은 학습의 바탕이 되는 강점입니다.`);
-    } else if (fullList.length === 0) {
-      sentences.push(`종합적으로 본 아동은 ${partialList.join("·")} 영역에서 단서나 부분적인 도움이 주어지면 수행이 가능한 단계로, 도움을 점차 줄여 스스로 수행하도록 하는 것이 다음 과제입니다.`);
-    } else {
-      sentences.push(`종합적으로 본 아동은 영역마다 수행 수준이 달라, 지원 방식도 영역에 맞게 달리할 필요가 있습니다.`);
-    }
-    if (partialList.length > 0 && !(independentList.length === 0 && fullList.length === 0)) {
-      sentences.push(`${partialList.join("·")} 영역은 부분적인 도움과 함께 수행이 가능한 단계로, 꾸준히 해내기와 스스로 하기를 단기 목표로 삼습니다.`);
-    }
-    if (fullList.length > 0) {
-      sentences.push(`${fullList.join("·")} 영역은 기초를 익히는 초기 단계로, 강화를 활용해 간단한 행동부터 가르치고 촉구를 단계적으로 줄여 가는 집중적인 지도가 필요합니다.`);
-    }
-    if (independentList.length > 0 && fullList.length > 0) {
-      sentences.push(`강점 영역을 매개로 어려운 영역의 학습 동기를 이끌어 내며, 자연스러운 놀이 속 지도와 구조화된 학습 회기를 함께 운영하여 영역 간 고른 발달을 돕습니다.`);
-    }
+  const _where = (list) => list.length === CATEGORIES.length ? "관찰한 여섯 영역 모두에서" : `${list.join("·")} 영역에서`;
+  const _these = (list) => list.length >= 2 ? "이 영역들은" : "이 영역은";
+  const _one = [fullList, partialList, independentList].filter(l => l.length > 0).length === 1;
+  if (_one && fullList.length > 0) {
+    sentences.push(`종합적으로 본 아동은 ${_where(fullList)} 기초를 익히는 초기 단계에 있으며, 신체적·언어적 촉구가 주어지면 부분적으로 반응합니다.`);
+    sentences.push(`아동이 좋아하는 것을 활용해 배우려는 동기를 높이고 간단한 행동부터 가르치며, 촉구는 단계적으로 줄이고 일관되게 강화하는 전략이 필요합니다.`);
+  } else if (_one && partialList.length > 0) {
+    sentences.push(`종합적으로 본 아동은 ${_where(partialList)} 단서나 부분적인 도움이 있으면 수행할 수 있는 단계로, 도움을 점차 줄여 혼자 해내도록 하는 것이 다음 과제입니다.`);
+  } else if (_one) {
+    sentences.push(`종합적으로 본 아동은 ${_where(independentList)} 익숙한 상황이면 스스로 수행하며, 앞으로 또래·집단 상황과 새로운 환경으로 넓혀 가는 것이 과제입니다.`);
+  } else {
+    sentences.push(independentList.length > 0
+      ? `종합적으로 본 아동은 ${independentList.join("·")} 영역에서 스스로 수행하는 모습이 관찰되며, ${_these(independentList)} 학습의 바탕이 되는 강점입니다.`
+      : `종합적으로 본 아동은 영역마다 수행 수준에 차이가 있어, 지원 방식을 영역별로 계획하였습니다.`);
+    if (partialList.length > 0) sentences.push(`${partialList.join("·")} 영역은 부분적인 도움이 있으면 수행할 수 있는 단계로, 도움을 점차 줄여 혼자 해내도록 지도합니다.`);
+    if (fullList.length > 0) sentences.push(`${fullList.join("·")} 영역은 기초를 익히는 초기 단계로, 강화를 활용해 간단한 행동부터 중점적으로 가르치고 촉구를 차츰 줄여 갑니다.`);
+    if (independentList.length > 0 && fullList.length > 0) sentences.push(`잘하는 영역을 발판으로 어려운 영역에 대한 동기를 높이고, 놀이 속 지도와 구조화된 학습을 함께 진행합니다.`);
   }
 
   return sentences.join(" ");
@@ -16365,7 +16466,7 @@ export default function App() {
                         // ★ [4차 결정 나] 칸의 글이 비어 있지 않고 어떤 단계·문장 성격의 예시 문구와도 같지 않으면(손으로 고친 글) 먼저 묻는다
                         const cur = String(obs[key] || "").trim();
                         const samples = [];
-                        [IEP_OBSERVATION_PHRASES, IEP_OBSERVATION_PHRASES_PREV].forEach(_set => Object.values(_set[key] || {}).forEach(byTone => Object.values(byTone || {}).forEach(p => {
+                        [IEP_OBSERVATION_PHRASES, IEP_OBSERVATION_PHRASES_PREV, IEP_OBSERVATION_PHRASES_PREV2].forEach(_set => Object.values(_set[key] || {}).forEach(byTone => Object.values(byTone || {}).forEach(p => {
                           if (p) { samples.push(String(p).trim()); samples.push(String(personalizeText(p, childName)).trim()); }
                         })));
                         if (cur && !samples.includes(cur)) {
@@ -19035,9 +19136,10 @@ cleanedHTML + '\n' +
                     ["생 년 월 일", dotDate(info.birth) || "—"],
                     ["소 속 반", info.room || "개별 ABA"],
                     ["치 료 사", info.therapist || "—"],
-                    ["평가 진행일", (() => { const [s, e] = orderDateRange(info.evalStart, info.evalEnd); return (s && e) ? `${dotDate(s)} ~ ${dotDate(e)}` : (dotDate(s || e) || "—"); })()],
+                    ["평가 기간", (() => { const [s, e] = orderDateRange(info.evalStart, info.evalEnd); return (s && e) ? `${dotDate(s)} ~ ${dotDate(e)}` : (dotDate(s || e) || "—"); })()],
                     ["수업 시작일", dotDate(info.startDate) || "—"]
-                  ].map(([k, v]) => (
+                  ].filter(([k, v]) => !((k === "생 년 월 일" || k === "수업 시작일") && v === "—"))   // ★ [IEP 문장 5차] 값이 없으면 줄표만 찍히던 줄을 숨김(원장님 결정 D)
+                  .map(([k, v]) => (
                     <tr key={k}>
                       <td style={{ padding: "6px 14px", border: `1.5px solid ${PK}`, background: PKL, fontWeight: 600, color: "#555", textAlign: "center", letterSpacing: "1px", boxSizing: "border-box", whiteSpace: "nowrap" }}>{k}</td>
                       <td style={{ padding: "6px 14px", border: `1.5px solid ${PK}`, background: "#fff", textAlign: "center", color: "#333", boxSizing: "border-box" }}>{v}</td>
@@ -19242,7 +19344,8 @@ cleanedHTML + '\n' +
                   <div style={{ marginBottom: 12 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: PKD, marginBottom: 4 }}>● VB-MAPP (Verbal Behavior Milestones Assessment and Placement Program)</div>
                     <div style={{ border: `1px solid ${PK}`, borderRadius: 4, padding: "10px 14px", background: "#fdf8f9", fontSize: 10.5, lineHeight: 1.75 }}>
-                      VB-MAPP은 B.F. Skinner의 언어 행동 분석(Verbal Behavior) 이론에 기반한 언어·학습 능력 평가 도구로, 자폐스펙트럼 및 기타 언어 지연 아동의 현행 수준을 측정하고 개별화된 교수 목표를 설정하는 데 사용됩니다. 평가는 크게 <b>마일스톤(Milestones)</b>, <b>장벽(Barriers)</b>, <b>전이(Transition)</b>의 세 부분으로 구성되며, 마일스톤은 총 <b>3단계(1단계: 0~18개월, 2단계: 18~30개월, 3단계: 30~48개월)</b>에 걸쳐 요구(Mand), 명명(Tact), 청자 반응(Listener Responding), 시각적 수행·매칭(VP/MTS), 놀이(Play), 사회성(Social), 동작 모방(Motor Imitation), 따라 말하기(Echoic), 기능·특성·범주 청자 반응(LRFFC), 묻는 말에 대답하기(Intraverbal) 등 16개 영역의 170개 마일스톤을 평가합니다.
+                      {/* ★ [IEP 문장 5차] 한 문장 250자를 세 문장으로 나눔 · 만 5세 이상이면 발달 수준에 맞춰 활용한다는 말을 덧붙임(원장님 결정 F) */}
+                      VB-MAPP은 B.F. Skinner의 언어행동(Verbal Behavior) 이론에 기반한 언어·학습 능력 평가 도구로, 자폐스펙트럼 및 기타 언어 지연 아동의 현행 수준을 측정하고 개별화된 교수 목표를 정하는 데 사용됩니다. 평가는 <b>마일스톤(Milestones)</b>, <b>장벽(Barriers)</b>, <b>전이(Transition)</b>의 세 부분으로 구성됩니다. 마일스톤은 <b>3단계(1단계: 0~18개월, 2단계: 18~30개월, 3단계: 30~48개월)</b>로 나뉩니다. 맨드(요구), 택트(명명), 청자 반응, 시각적 수행·매칭(VP/MTS), 놀이, 사회성, 동작 모방, 에코익(따라 말하기), 기능·특성·범주 청자 반응(LRFFC), 인트라버벌(묻는 말에 대답하기) 등 16개 영역에서 모두 170개 마일스톤을 평가합니다.{(iepAgeYears(info) >= 5 && !showEsdm) ? " 본 계획에서는 아동의 발달 수준에 맞춰 필요한 항목을 활용합니다." : ""}
                     </div>
                   </div>
                 )}
@@ -19250,7 +19353,7 @@ cleanedHTML + '\n' +
                   <div style={{ marginBottom: 12 }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: PKD, marginBottom: 4 }}>● ESDM (Early Start Denver Model)</div>
                     <div style={{ border: `1px solid ${PK}`, borderRadius: 4, padding: "10px 14px", background: "#fdf8f9", fontSize: 10.5, lineHeight: 1.75 }}>
-                      ESDM은 자폐스펙트럼 아동(발달 연령 기준 12~48개월)을 위한 조기중재 모델로, 발달적 접근과 ABA를 통합한 자연주의 교수법입니다. 놀이 중심의 상호작용을 통해 언어, 사회성, 인지, 운동, 자조기술 등을 지도하며, ESDM 체크리스트를 통해 아동의 현재 수준과 교수 목표를 설정합니다. 치료사와 아동 사이의 긍정적인 상호작용, 그리고 배운 기술을 일상에서 쓰는 것을 중요하게 여깁니다.
+                      ESDM은 자폐스펙트럼 아동(발달 연령 기준 12~48개월)을 위한 조기중재 모델로, 발달적 접근과 ABA를 통합한 자연주의적 교수 방식을 씁니다. 놀이 중심의 상호작용을 통해 언어, 사회성, 인지, 운동, 자조기술 등을 지도하며, ESDM 체크리스트로 아동의 현재 수준을 파악하고 교수 목표를 정합니다. 치료사와 아동이 긍정적으로 상호작용하고, 배운 기술을 일상에서 쓰는 것을 중요하게 여깁니다.{iepAgeYears(info) >= 5 ? " 본 계획에서는 아동의 발달 수준에 맞춰 필요한 항목을 활용합니다." : ""}
                     </div>
                   </div>
                 )}
@@ -19366,7 +19469,7 @@ cleanedHTML + '\n' +
                   <div key={src} style={{ marginBottom: 16, padding: 12, background: meta.bg, border: `2px solid ${meta.accent}`, borderRadius: 8, pageBreakInside: "avoid", breakInside: "avoid" }}>
                     {/* 커리큘럼 헤더 */}
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, paddingBottom: 6, borderBottom: `1.5px solid ${meta.accent}` }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: meta.deep }}>● {meta.label} 평가</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: meta.deep }}>● {src === "기타" ? "기타 목표" : `${meta.label} 평가`}</span>
                       <span style={{ fontSize: 10, fontWeight: 500, color: meta.deep, opacity: 0.8 }}>{items.length}개 목표 · {Object.keys(grouped).length}개 영역</span>
                     </div>
                     {/* ★ [정밀화] 커리큘럼 단위 설명 단락 — 자동 생성 + 이름 자동 치환 */}
@@ -19449,6 +19552,8 @@ cleanedHTML + '\n' +
             const _otherAreas = [];   // ★ [3차 16번] 어느 묶음에도 들지 않는 영역 — 빠지지 않게 이름으로 따로 적는다
             entries.forEach(([area, items]) => {
               items.forEach(g => {
+                // ★ [IEP 5차 원장님 결정 2-다] '기타' 목표는 교수 방법 표에 넣지 않는다(감정·감각 조절 목표에도 DTT·NET가 나가던 것)
+                if (!["ELCAR", "VB-MAPP", "ESDM"].includes(g.source || "ELCAR")) return;
                 // ★ [3차 16번] 목표 글자 속 낱말('토큰 강화', '따라' 등)이 아니라 목표의 실제 영역(보고서 영역 이름) 기준으로 고른다
                 const _rd = reportDomainOf(g) || g.domain || "";
                 // ★ [7차 13번] 일반 낱말 '요구'·'수용'으로 맨드·청자를 정하지 않는다(이 문장에서만 쓰는 분류 — 다른 표의 classifyDomain은 그대로).
@@ -19509,6 +19614,8 @@ cleanedHTML + '\n' +
                   if (nm && nm !== "기타" && !_otherAreas.includes(nm)) _otherAreas.push(nm);
                   if (!nm || nm === "기타") _otherAreas.includes("") || _otherAreas.push("");
                 }
+                // ★ [IEP 문장 5차] 보완대체의사소통(AAC·그림 카드) 목표가 있으면 언어 줄 괄호에 적는다 — 예전엔 언어 줄에 이름 없이 묻혔다
+                if (/보완\s*대체|AAC|PECS|그림\s*(카드|교환)/i.test(`${g.domain || ""} ${_rd} ${g.subDomain || ""}`)) usedCats.add("aac");
                 usedCats.add(c);
               });
             });
@@ -19517,8 +19624,8 @@ cleanedHTML + '\n' +
             if (_has(["reinforcer"])) rows.push(["강화제", "선호도 확인, 강화제 다양화"]);   // ★ 실제로 하지 않았을 수 있는 평가 이름(MSWO·PSPA)은 넣지 않는다
             if (_has(["mand", "tact", "echoic", "intraverbal", "listener", "lang_general"])) {
               // ★ [실제 영역만] 고른 목표에 없는 기능(명명·청자 반응 등)까지 적지 않는다
-              const _langName = { mand: "요구", tact: "명명", echoic: "따라 말하기", intraverbal: "대화", listener: "청자 반응" };
-              const _langs = ["mand", "tact", "echoic", "intraverbal", "listener"].filter(k => usedCats.has(k)).map(k => _langName[k]);
+              const _langName = { mand: "요구", tact: "명명", echoic: "따라 말하기", intraverbal: "대화", listener: "청자 반응", aac: "보완대체의사소통" };
+              const _langs = ["mand", "tact", "echoic", "intraverbal", "listener", "aac"].filter(k => usedCats.has(k)).map(k => _langName[k]);
               rows.push([`언어${_langs.length > 0 ? ` (${_langs.join("·")})` : ""}`, "분리 시도 교수(DTT), 자연 환경 교수(NET), 시간 지연(잠시 기다려 스스로 반응할 기회 주기)"]);
             }
             if (_has(["social", "play"])) rows.push(["놀이·사회성", "시범, 자연 환경 교수(NET)"]);   // ★ 개별 수업에서 쓰지 않을 수 있는 또래 매개·비디오 모델링은 넣지 않는다
@@ -19526,8 +19633,8 @@ cleanedHTML + '\n' +
             if (_has(["self_help", "behavior"])) rows.push(["자조·자기관리", "과제 분석, 시각적 일정표"]);
             if (usedCats.has("problem_behavior")) rows.push(["행동", "대체 행동 강화"]);   // ★ 기능평가를 하지 않은 아이에게 '기능평가 기반'이 나가지 않게
             const _vis = usedCats.has("visual"), _cog = _has(["cognitive", "academic"]);
-            if (_vis && _cog) rows.push(["시각 매칭·인지·학습", "시각 단서를 활용한 매칭, 점진적 난이도 조정"]);
-            else if (_vis) rows.push(["시각 매칭", "시각 단서를 활용한 매칭, 점진적 난이도 조정"]);
+            if (_vis && _cog) rows.push(["시각적 수행·매칭, 인지·학습", "시각 단서를 활용한 매칭, 점진적 난이도 조정"]);
+            else if (_vis) rows.push(["시각적 수행·매칭", "시각 단서를 활용한 매칭, 점진적 난이도 조정"]);
             else if (_cog) rows.push(["인지·학습", "시각 단서 활용, 점진적 난이도 조정"]);
             if (_otherAreas.length > 0) {   // ★ [3차 16번] 위 묶음에 들지 않는 실제 영역도 빠지지 않게
               const _named = _otherAreas.filter(Boolean).map(n => n.replace(/_/g, " "));   // ★ [5차 21번]
@@ -19539,10 +19646,10 @@ cleanedHTML + '\n' +
             return (
               <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#444" }}>
                 <p style={{ margin: "0 0 6px" }}>
-                  <b>측정 방법</b> — 목표마다 회기 안에서 정해진 횟수만큼 반응 기회를 주고, 바르게 반응한 비율(정반응률)을 회기마다 기록합니다.
+                  <b>측정 방법</b> — 회기마다 목표별로 정해진 횟수만큼 반응 기회를 주고, 바르게 반응한 비율(정반응률)을 기록합니다.
                 </p>
                 <p style={{ margin: "0 0 10px" }}>
-                  <b>달성 기준</b> — 정반응률 <b>80% 이상이 2회기 연속</b> 나타나면 달성으로 보며, 이때 촉구 없이 스스로 반응했는지와 다른 사람·장소에서도 나타나는지를 함께 살핍니다.
+                  <b>달성 기준</b> — 정반응률 <b>80% 이상이 2회기 연속</b> 나오면 달성으로 보며, 이때 촉구 없이 스스로 반응했는지, 다른 사람·장소에서도 같은 반응이 보이는지를 함께 살핍니다.
                 </p>
                 {rows.length > 0 && (
                   <>
@@ -20371,7 +20478,7 @@ cleanedHTML + '\n' +
             <div style={{ fontSize: 12, fontWeight: 600, color: PKD, marginBottom: 12, letterSpacing: "0.5px", textAlign: "center" }}>개별화 교육 계획안 작성 확인{/* ★ [3차 22번] 문서 이름 통일 */}</div>
             {/* IEP 고유: 작성 확인 본문 */}
             <div style={{ textAlign: "center", padding: "10px 0 16px", fontSize: 12, lineHeight: 1.85, color: "#555" }}>
-              <div style={{ fontWeight: 600, fontSize: 12, color: "#333" }}>{info.name || "본"} 아동의 {(/^\d{4}/.test(String(info.evalStart || "")) ? String(info.evalStart).slice(0, 4) : year) /* ★ [3차 18번] 평가 시작일의 연도(없으면 작성 연도) */}년 개별화 교육 계획안(IEP)을 아래와 같이 확인합니다.{/* ★ [IEP 2차] 문서 이름과 맞춤 */}</div>
+              <div style={{ fontWeight: 600, fontSize: 12, color: "#333" }}>{info.name || "본"} 아동의 {(/^\d{4}/.test(String(info.evalStart || "")) ? String(info.evalStart).slice(0, 4) : year) /* ★ [3차 18번] 평가 시작일의 연도(없으면 작성 연도) */}년 개별화 교육 계획안(IEP) 내용을 확인합니다.{/* ★ [IEP 2차] 문서 이름과 맞춤 */}</div>
               {/* ★ [반복 줄임] 같은 뜻의 문장이 아래 회색 안내·맨 끝 상자와 세 번 나와서 이 줄은 뺀다 */}
             </div>
             {/* 서명 표 (중간보고서와 동일 양식) */}
@@ -20401,9 +20508,8 @@ cleanedHTML + '\n' +
                 const _hasStrength = Object.values(_judged).some(lv => lv === "independent");
                 return (
                   <>
-                    {_hasStrength
-                      ? <>이 계획안은 {info.name} 아동의 현재 발달 수준과 강점을 바탕으로 단계적 목표를 세워 작성하였습니다.</>
-                      : <>이 계획안은 {info.name} 아동의 현재 발달 수준을 바탕으로 단계적 목표를 세워 작성하였습니다.</>}
+                    {/* ★ [IEP 문장 5차] 의뢰 사유 끝 문장("발달 수준과 강점을 토대로")과 맞춤 */}
+                    <>이 계획안은 {info.name} 아동의 현재 발달 수준과 강점을 바탕으로 단계적 목표를 세워 작성하였습니다.</>
                   </>
                 );
               })()}
