@@ -15745,6 +15745,21 @@ export default function App() {
                     의뢰 사유, 보호자 협력 방안, 향후 지원 계획을 칩 클릭으로 자동 생성할 수 있습니다.
                   </div>
 
+                  {/* ★ [IEP 5차 원장님 결정 B·H] 의뢰 사유·보호자 협력 방안이 비어 있으면 화면에만 주황 안내(인쇄물엔 안 나옴) */}
+                  {(() => {
+                    const _empty = sections
+                      .filter(sec => sec.key === "iepReferralReason" || sec.key === "iepHomeCollab")
+                      .filter(sec => !stripMarker(info[sec.key] || "").trim())
+                      .map(sec => sec.title);
+                    if (_empty.length === 0) return null;
+                    const _nm = _empty.join("·");
+                    return (
+                      <div className="no-print" style={{ fontSize: 12, color: "#8a4b00", background: "#fff4e5", border: "1.5px solid #f0a64a", borderRadius: 8, padding: "9px 12px", lineHeight: 1.6, fontWeight: 600, marginBottom: 12 }}>
+                        ⚠ {_nm}{_empty[_empty.length - 1] === "의뢰 사유" ? "가" : "이"} 비어 있어 인쇄물에서 이 부분이 빠집니다. 아래 칸을 열어 키워드를 고르고 [✨ 자동 생성]을 눌러 주세요.
+                      </div>
+                    );
+                  })()}
+
                   {sections.map(sec => {
                     const currentValue = info[sec.key] || "";
                     const markerMatch = currentValue.match(MARKER_RE);
@@ -15788,9 +15803,14 @@ export default function App() {
                             {!isOpen && <span style={{ fontSize: 9.5, fontWeight: 400, color: "#aaa", marginLeft: 6 }}>{sec.hint}</span>}
                           </span>
                           <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <span style={{ fontSize: 9.5, fontWeight: 600, padding: "1px 7px", borderRadius: 8, background: hasContent ? "#eaf3de" : "#f3f3f3", color: hasContent ? "#4a7316" : "#aaa" }}>
-                              {hasContent ? "작성됨" : "비어 있음"}
-                            </span>
+                            {(() => {
+                              const _need = !hasContent && (sec.key === "iepReferralReason" || sec.key === "iepHomeCollab");   // ★ [IEP 5차 B·H]
+                              return (
+                                <span style={{ fontSize: 9.5, fontWeight: 600, padding: "1px 7px", borderRadius: 8, background: hasContent ? "#eaf3de" : _need ? "#fff0dc" : "#f3f3f3", color: hasContent ? "#4a7316" : _need ? "#b25e00" : "#aaa", border: _need ? "1px solid #f0a64a" : "none" }}>
+                                  {hasContent ? "작성됨" : _need ? "작성 필요" : "비어 있음"}
+                                </span>
+                              );
+                            })()}
                             <span style={{ fontSize: 12, color: "#bbb" }}>{isOpen ? "▾" : "▸"}</span>
                           </span>
                         </div>
@@ -16347,7 +16367,7 @@ export default function App() {
                             <div key={src} style={{ marginBottom: 14, padding: 10, background: meta.bg, border: `2px solid ${meta.accent}`, borderRadius: 8 }}>
                               {/* 커리큘럼 헤더 */}
                               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, paddingBottom: 6, borderBottom: `1.5px solid ${meta.accent}` }}>
-                                <span style={{ fontSize: 12, fontWeight: 700, color: meta.deep }}>● {meta.label} 평가</span>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: meta.deep }}>● {src === "기타" ? "기타 목표" : `${meta.label} 평가`}</span>
                                 <span style={{ fontSize: 10, fontWeight: 500, color: meta.deep, opacity: 0.8 }}>{items.length}개 목표 · {Object.keys(grouped).length}개 영역</span>
                               </div>
                               {/* 영역별 카드 */}
