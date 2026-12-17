@@ -1933,7 +1933,7 @@ function buildBehaviorChange(selected, info) {
   const 은는 = (w) => has받침(w) ? "은" : "는";
 
   const KEY_DESC = {
-    "떼쓰기 감소":          `치료 초기에는 일과가 바뀌거나 원하는 것을 거절당했을 때 ${ageBand(info) === "school" ? "짜증을 내거나 거부하는 행동이" : "떼쓰기가"} 자주 나타났으나, 종결 시점에는 횟수와 강도 모두 눈에 띄게 줄었습니다`,
+    "떼쓰기 감소":          `치료 초기에는 일과가 바뀌거나 원하는 것을 거절당했을 때 ${ageBand(info) === "school" ? "짜증을 내거나 거부하는 행동이" : "떼쓰기가"} 자주 나타났으나, 현재는 횟수와 강도 모두 눈에 띄게 줄었습니다`,
     "공격·자해 행동 감소":   `뜻대로 되지 않을 때 다른 사람이나 자신을 때리던 행동이, 말이나 몸짓으로 요구하는 방법을 배우면서 거의 나타나지 않게 되었습니다`,
     "자기자극 행동 감소":    `같은 동작이나 소리를 되풀이하는 행동이 학습을 자주 방해하였으나, 이제는 이런 행동이 줄어 과제를 끝까지 마칠 수 있게 되었습니다`,   // ★ [14 구어체] 됐 → 되었
     "정서 표현 안정화":      `좌절하거나 불안할 때 바로 울거나 화를 내던 모습이, 점차 말이나 표정으로 감정을 전하려는 모습으로 바뀌었습니다`,
@@ -3016,7 +3016,8 @@ function buildHomeMaintenance(selected, info, behaviors, mastery = null) {   // 
   const cats = CAT_ORDER.filter(c => byCategory[c]);
   if (cats.length === 0) return "";
 
-  const intro = `${fn}${이가(fn)} 치료에서 ${mastery && mastery.total > 0 && mastery.done === 0 ? "연습한" : "익힌"} 기술을 가정에서도 이어 가도록, 다음 방안을 안내해 드립니다.`;
+  const _noRecH = !!(mastery && mastery.recorded === 0);   // ★ [종결 11차] 기록이 없으면 '익힌·연습한 기술'이라 쓸 수 없다
+  const intro = _noRecH ? `가정에서 ${fn}${josa을를(fn)} 도와주실 때 참고하실 수 있도록, 다음 방안을 안내해 드립니다.` : `${fn}${이가(fn)} 치료에서 ${mastery && mastery.total > 0 && mastery.done === 0 ? "연습한" : "익힌"} 기술을 가정에서도 이어 가도록, 다음 방안을 안내해 드립니다.`;
 
   const buildCatPara = (cat, descs) => {
     const intro = `▸ ${CAT_NAMES[cat]}`;
@@ -3030,7 +3031,7 @@ function buildHomeMaintenance(selected, info, behaviors, mastery = null) {   // 
   const catParagraphs = cats.map(c => buildCatPara(c, byCategory[c]));
 
   const _onlyReg = selected.filter(k => KEY_DESC[k]).every(k => k === "퇴행 시 즉시 ABA 치료 재개 검토");   // '연락'만 있으면 '꾸준히 적용' 끝말이 어색
-  const closing = _onlyReg ? "" : `위 방안을 ${fn}의 발달 상황과 가정 환경에 맞게 조정하여 꾸준히 적용해 주시면 ${mastery && mastery.total > 0 && mastery.done === 0 ? "연습해 온 기술을 익혀 가는" : "배운 기술을 유지하는"} 데 도움이 됩니다.`;   // ★ [문장 3차] 바로 아래 권고사항 끝 문장과 같은 문의 안내라 뺌
+  const closing = _onlyReg ? "" : `위 방안을 ${fn}의 발달 상황과 가정 환경에 맞게 조정하여 꾸준히 적용해 주시면 ${_noRecH ? "일상에서 새로운 기술을 익혀 가는" : mastery && mastery.total > 0 && mastery.done === 0 ? "연습해 온 기술을 익혀 가는" : "배운 기술을 유지하는"} 데 도움이 됩니다.`;   // ★ [문장 3차] 바로 아래 권고사항 끝 문장과 같은 문의 안내라 뺌
 
   // ★ [종결 2차] '선호 활동' 칩이 '일상 속 칭찬' 제목 아래 들어갔다 — 고른 칩에 맞게 제목
   return `${intro}\n\n${catParagraphs.join("\n\n")}${closing ? `\n\n${closing}` : ""}`
@@ -3449,9 +3450,9 @@ function effectiveReferralReason(info) {
 // ★ [종결] 숙달 개수 — '영역별 완료 현황'과 같은 기준(데이터시트 목표, 시작 안 한 단계 제외)
 function finalMasteryOf(goals, periodEnd) {
   const _skip = lateStartTaskIds(goals || [], periodEnd, true);
-  let total = 0, done = 0;
-  (goals || []).forEach(g => { if (!g || !g.includeInIep || !g.showInDaily) return; (g.tasks || []).forEach(t => { if (t.id != null && _skip.has(t.id)) return; total++; if ((t.listGroup || "1") === "2") done++; }); });
-  return { done, total };
+  let total = 0, done = 0, recorded = 0;
+  (goals || []).forEach(g => { if (!g || !g.includeInIep || !g.showInDaily) return; (g.tasks || []).forEach(t => { if (Object.keys(t.daily || {}).some(d => !periodEnd || d <= periodEnd)) recorded++; if (t.id != null && _skip.has(t.id)) return; total++; if ((t.listGroup || "1") === "2") done++; }); });
+  return { done, total, recorded };   // ★ [종결 11차] recorded — 기록이 하나라도 있는 단계 수(0이면 '익힌 기술' 문장을 쓰지 않는다)
 }
 
 function buildEndReason(selected, info, mastery = null) {   // ★ mastery {done,total}: 원장님 결정(종결 1번) — 숙달 비율에 따라 '모두/대부분/일부'
@@ -3701,6 +3702,9 @@ function buildFinalSummary(goals, info, periodEnd, stos) {
     const _dn = cmp.rows.map(r => String(r.domain || "").replace(/^([^:：]+)[:：]\s*(.+)$/, "$1($2)")).filter(Boolean);
     para1Parts.push(`${referral ? "이러한 출발점에서 " : ""}${_dn.length > 0 && _dn.length <= 5 ? `${_dn.join(", ")} 영역의` : `${totalDomains}개 영역의`} 목표를 진행하였습니다.`);
   }
+  // ★ [종결 11차] 기록이 하나도 없으면 '목표를 진행하였습니다'·'꾸준히 연습하였습니다'가 사실과 달랐다(김주현)
+  const _noRec = !(goals || []).some(g => g && g.includeInIep && (g.tasks || []).some(t => Object.keys(t.daily || {}).some(d => !periodEnd || d <= periodEnd)));
+  if (_noRec && para1Parts.length) para1Parts[para1Parts.length - 1] = para1Parts[para1Parts.length - 1].replace("목표를 진행하였습니다.", "목표를 계획하였습니다.");
   const para1 = para1Parts.join(" ");
 
   // ★ [문장 3차] '대부분 안정적으로 습득'(실제 57%)·'효과적으로 이루어졌음' 과장 뺌, 표지 요약과 같은 %p 문장 뺌, '확인' 반복·'본' 반복 줄임
@@ -3769,6 +3773,7 @@ function buildFinalSummary(goals, info, periodEnd, stos) {
 
   let para5 = `치료 기간에 ${totalMastered > 0 ? "익힌" : "연습한"} 기술은 ${fn}${josa이가(fn)} 새로운 환경에 적응하는 데 도움이 될 것입니다.`;   // ★ [종결 8차] 다음 칸 끝 '바탕'과 겹침 · ★ [종결] 숙달 0개인데 '익힌 기술'·'지금까지'(진행형)
 
+  if (_noRec) return [para1, "치료 기간에 기록된 회기 자료가 없어, 목표별 진행 결과는 정리하지 않았습니다."].filter(Boolean).join("\n\n");
   return [para1, para2, para3, para4, para5].filter(Boolean).join("\n\n");
 }
 
@@ -29146,7 +29151,7 @@ function DomainCompletionSection({ goals, skipTaskIds = null }) {   // ★ [5차
         <div style={{ fontWeight: 600, marginBottom: 4 }}>
           📊 전체 종결 시점 — {domains.length}개 영역, {masteredAll === 0 ? <>총 {totalAll}개 목표 · 숙달한 목표 없음</> : masteredAll === totalAll ? <>총 {totalAll}개 목표 <span style={{ color: "#3a6014", fontSize: 13 }}>모두 숙달</span></> : <>총 {totalAll}개 목표 중 <span style={{ color: "#3a6014", fontSize: 13 }}>{masteredAll}개 숙달</span></>}
           {pausedAll > 0 && <span style={{ color: "#a87108", marginLeft: 6 }}> · {pausedAll}개 중단</span>}
-          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 6 }}>· {upcomingAll}개 진행 예정</span>}
+          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 6 }}> · {upcomingAll}개 진행 예정</span>}
         </div>
         <div style={{ fontSize: 10, color: "#5a8c1f" }}>
           숙달 비율: {Math.round((masteredAll / totalAll) * 100)}%
