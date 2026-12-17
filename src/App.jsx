@@ -1783,11 +1783,14 @@ function plainPauseReason(r) {
   return String(r || "").replace(/강화제\s*효과\s*저하/g, "좋아하는 보상의 효과 저하").replace(/강화제/g, "좋아하는 보상");
 }
 
-function pausedTailText(pausedList) {
+function pausedTailText(pausedList, fin = false) {   // ★ fin: 종결보고서 — 치료가 끝났으니 '잠시' 대신 '치료 기간 중'
+  return _pausedTail(pausedList).replace(/잠시 중단하였습니다$/, fin ? "치료 기간 중 중단하였습니다" : "잠시 중단하였습니다");
+}
+function _pausedTail(pausedList) {
   // ★ [문장 4차] 사유를 문장에 녹인다 — "'발성 준비 부족' 사유로"가 서류처럼 읽혔다.
   //    '○○ 부족' → "○○가 더 필요하여", 그 밖의 사유는 끝에 (사유: ○○)
   const arr = pausedList || [];
-  const rs = [...new Set(arr.map(s => plainPauseReason(String((s && s.pauseReason) || "").trim())).filter(Boolean))];
+  const rs = [...new Set(arr.map(s => plainPauseReason(String((s && s.pauseReason) || "").trim()).replace(/^아동\s+/, "")).filter(Boolean))];   // '아동 컨디션 변화' → '컨디션 변화'
   if (arr.length > 0 && rs.length === 1) {
     const r = rs[0];
     const _ef = r.match(/^(.+?의 효과)\s*저하$/);   // "좋아하는 보상의 효과 저하로" → "좋아하는 보상의 효과가 떨어져"
@@ -1876,7 +1879,7 @@ function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 1
   //    → "본 보고 기간에 이헌이의 평균 정반응률은 25%에서 68%로 올랐습니다. 진행한 7개 단기 목표 가운데 4개가 기준에 도달하였으며, 1개는 …"
   const _P = finalMode ? "치료 기간에" : "본 보고 기간에";
   const _pausedList = stosForReport.filter(s => s.status === "중단");
-  const _doneSent = `진행한 ${total}개 단기 목표 가운데 ${done}개가 기준에 도달하였${pausedCnt > 0 ? `으며, ${pausedTailText(_pausedList)}` : "습니다"}.`;
+  const _doneSent = `진행한 ${total}개 단기 목표 가운데 ${done}개가 기준에 도달하였${pausedCnt > 0 ? `으며, ${pausedTailText(_pausedList, finalMode)}` : "습니다"}.`;
   const _rate = (verb) => `${_P} ${fn}의 평균 정반응률은 ${firstAvg}%에서 ${lastAvg}%로 ${verb}.`;
   if (total === 0) {
     return `${finalMode ? "치료 기간에는" : "본 보고 기간에는"} ${fn}의 평가가 진행되었습니다.`;
@@ -1889,12 +1892,14 @@ function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 1
           ? `${fn}${josa은는(fn)} ${_P} ${ranText}. ${noRateReason}`
           : `${fn}${josa은는(fn)} ${_P} ${ranText.replace("를 진행했습니다", "를 회기당 1회 기록(O·X) 방식으로 진행했습니다")}.`);
   } else if (done === total && done > 0) {
+    if (finalMode && diff >= 5) return `${_P} ${fn}의 평균 정반응률은 ${firstAvg}%에서 ${lastAvg}%로 올랐으며, 진행한 ${total}개 단기 목표 모두 기준에 도달하였습니다.`;   // ★ [종결] 다른 아이와 같게 정반응률 문장 포함
     return `${_P} ${fn}${josa은는(fn)} 진행한 ${total}개 단기 목표 모두에서 기준에 도달하였습니다.`;
   } else if (diff >= 5) {
     if (done === 0) {
       const _ing = notStartedCnt > 0 && startedCnt > 0
         ? `${startedCnt}개 단기 목표를 진행하고 있으며(이 밖에 ${finalMode ? `${notStartedCnt}개는 아직 시작 전` : `${notStartedCnt}개는 다음 기간 시작 예정`})`
         : `${total}개 단기 목표를 진행하고 있으며`;
+      if (finalMode) return `${_rate("올랐습니다")} ${(notStartedCnt > 0 && startedCnt > 0) ? startedCnt : total}개 단기 목표를 진행하였으며, 종결 시점까지 기준에 도달한 목표는 없었습니다.${pausedCnt > 0 ? ` ${pausedTailText(_pausedList, true)}.` : ""}`;   // ★ [종결] '진행하고 있으며, 아직' — 치료가 끝났다
       return `${_rate("올랐습니다")} ${_ing}, 아직 기준에 도달한 목표는 없습니다.${pausedCnt > 0 ? ` ${pausedTailText(_pausedList)}.` : ""}`;
     }
     return `${_rate("올랐습니다")} ${_doneSent}`;
@@ -1903,6 +1908,7 @@ function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 1
   } else if (done > 0) {
     return `${_rate("낮아졌습니다")} ${_doneSent}`;
   } else {
+    if (finalMode) return `${_P} ${fn}의 평균 정반응률은 ${lastAvg}%였으며, 종결 시점까지 기준에 도달한 목표는 없었습니다.`;
     return `${_P} ${fn}의 평균 정반응률은 ${lastAvg}%이며, 아직 기초선을 쌓는 단계입니다.`;
   }
 }
@@ -1927,18 +1933,24 @@ function buildBehaviorChange(selected, info) {
   const 은는 = (w) => has받침(w) ? "은" : "는";
 
   const KEY_DESC = {
-    "떼쓰기 감소":          `치료를 시작할 때 일과 변화나 거절 상황에서 자주 보이던 떼쓰기가 지금은 횟수와 강도 모두 눈에 띄게 줄었습니다`,
-    "공격·자해 행동 감소":   `좌절 상황에서 보이던 공격 행동이나 자해 시도가 대체 행동을 배우면서 거의 나오지 않게 되었습니다`,
-    "자기자극 행동 감소":    `반복적인 자기자극 행동이 학습 활동을 방해하던 때와 달리, 활동에 참여할 수 있을 만큼 안정되었습니다`,   // ★ [14 구어체] 됐 → 되었
-    "정서 표현 안정화":      `좌절하거나 불안할 때 감정이 바로 폭발하던 모습이 점차 말이나 표정으로 감정을 전하려는 시도로 바뀌었습니다`,
-    "전환 상황 적응 향상":   `환경이나 일과가 바뀌면 거부 반응이 두드러지던 처음과 달리, 지금은 새로운 상황을 비교적 수월하게 받아들입니다`,
-    "수면·식사 패턴 안정":   `처음에 불안정하던 수면·식사 패턴이 점차 안정되었습니다`   /* ★ [문장 3차] 원인을 단정하던 부분 뺌 */,   // ★ [14 구어체] 됐 → 되었
+    "떼쓰기 감소":          `치료 초기에는 일과가 바뀌거나 원하는 것을 거절당했을 때 ${ageBand(info) === "school" ? "짜증을 내거나 거부하는 행동이" : "떼쓰기가"} 자주 나타났으나, 종결 시점에는 횟수와 강도 모두 눈에 띄게 줄었습니다`,
+    "공격·자해 행동 감소":   `뜻대로 되지 않을 때 다른 사람이나 자신을 때리던 행동이, 말이나 몸짓으로 요구하는 방법을 배우면서 거의 나타나지 않게 되었습니다`,
+    "자기자극 행동 감소":    `같은 동작이나 소리를 되풀이하는 행동이 학습을 자주 방해하였으나, 이제는 이런 행동이 줄어 과제를 끝까지 마칠 수 있게 되었습니다`,   // ★ [14 구어체] 됐 → 되었
+    "정서 표현 안정화":      `좌절하거나 불안할 때 바로 울거나 화를 내던 모습이, 점차 말이나 표정으로 감정을 전하려는 모습으로 바뀌었습니다`,
+    "전환 상황 적응 향상":   `일과나 장소가 바뀌면 거부하던 처음과 달리, 지금은 새로운 상황을 비교적 수월하게 받아들입니다`,
+    "수면·식사 패턴 안정":   `처음에 불규칙하던 잠과 식사가 점차 규칙적인 습관으로 자리 잡았습니다`   /* ★ [문장 3차] 원인을 단정하던 부분 뺌 */,   // ★ [14 구어체] 됐 → 되었
     "언어로 의사 표현 시도 증가": `원하거나 싫은 것을 행동 대신 단어나 짧은 문장으로 말하는 일이 늘었습니다`,
-    "특이 문제행동 없음":    `치료 기간 중 문제가 되는 행동은 관찰되지 않았으며, 별도의 행동 중재가 필요한 상황은 없었습니다`
+    "특이 문제행동 없음":    `${fn}${은는(fn)} 치료 기간 동안 따로 행동 지원이 필요한 문제 행동 없이 수업에 안정적으로 참여하였습니다`
   };
 
   const phrases = selected.map(l => KEY_DESC[l]).filter(Boolean);
   if (phrases.length === 0) return "";
+  if (selected.length === 1 && selected[0] === "특이 문제행동 없음") return `${phrases[0]}.`;
+  // ★ [종결 2차] '언어로 의사 표현'을 같이 고르면 '말로 요구하는 방법을 배우면서'가 겹친다
+  if (selected.includes("언어로 의사 표현 시도 증가") && selected.includes("공격·자해 행동 감소")) {
+    const _i = selected.indexOf("공격·자해 행동 감소");
+    phrases[phrases.indexOf(KEY_DESC["공격·자해 행동 감소"])] = `뜻대로 되지 않을 때 다른 사람이나 자신을 때리던 행동이 거의 나타나지 않게 되었습니다`;
+  }   // ★ 변화가 없는데 "변화는 다음과 같습니다"가 붙었다 — 한 문장만
 
   const intro = `${fn}${이가(fn)} 치료 기간에 보인 행동과 정서의 변화는 다음과 같습니다.`;   // ★ [보고서 2차] 수면·식사·언어 표현 칩도 이 머리말 아래에 온다
 
@@ -1953,12 +1965,12 @@ function buildBehaviorChange(selected, info) {
   if (selected.includes("특이 문제행동 없음") && selected.length === 1) {
     closing = `${fn}${은는(fn)} 치료 기간 동안 학습 환경에 무리 없이 참여하였습니다.`;   // ★ [문장 3차] 주어가 없던 문장
   } else if (phrases.length >= 2) {
-    closing = `이 변화들은 ${fn}${이가(fn)} 감정과 욕구를 더 적응적인 방식으로 표현하게 되었음을 보여 줍니다.`;   // ★ [14 구어체] 됐다는 의미 → 되었음을 보여 줌
+    closing = `이러한 변화는 ${fn}${이가(fn)} 일상과 학습 활동에 더 안정적으로 참여하는 바탕이 되었습니다.`;   // ★ [14 구어체] 됐다는 의미 → 되었음을 보여 줌
   } else {
-    closing = `이 변화는 ${fn}${이가(fn)} 감정과 욕구를 더 적응적으로 표현하게 되었음을 보여 줍니다.`;   // ★ [14 구어체] 됐다는 의미 → 되었음을 보여 줌
+    closing = `이러한 변화는 ${fn}${이가(fn)} 일상과 학습 활동에 더 안정적으로 참여하는 바탕이 되었습니다.`;   // ★ [14 구어체] 됐다는 의미 → 되었음을 보여 줌
   }
 
-  return `${intro} ${body} ${closing}`;
+  return `${body} ${closing}`;   // ★ [종결 2차] 머리말("…변화는 다음과 같습니다")이 바로 위 ※ 안내와 같은 말이라 뺌
 }
 
 // ★ [6차 6번] 도전적 행동 기록(reportBehaviors)이 없을 때, 보고서의 도전적 행동 변화 글이 '행동이 있었다'는 내용인지.
@@ -1987,7 +1999,7 @@ function behaviorChangeShowsBehavior(info) {
   return _clauses.some(cl => _BEH.test(cl) && !_NEG.test(cl) && _POS.test(cl));
 }
 
-function buildRecommendations(selected, info, behaviors) {
+function buildRecommendations(selected, info, behaviors, mastery = null) {   // ★ mastery: 원장님 결정(종결 4번) — 모두 숙달이면 후속 치료 문장을 바꾼다
   if (!selected || selected.length === 0) return "";
   const fn = childCallName((info?.name || "")) || "아동";
   // ★ [28 자기자극만] 도전적 행동 기록이 없고 의뢰 사유가 자기자극뿐이면 "도전적 행동이 다시 늘거나" 대신 자기자극으로 적는다.
@@ -2000,12 +2012,12 @@ function buildRecommendations(selected, info, behaviors) {
   // ★ [26 나이별 기관] 만 나이로 기관 이름을 고른다
   const _band = ageBand(info);
   const transitionDesc = _band === "toddler"
-    ? `어린이집 등 새 환경에 다니기 시작한 뒤 적응 과정을 살펴봐 주시면 좋겠습니다. 적응 초기의 어려움은 일찍 도울수록 쉽게 풀립니다`
+    ? `어린이집 등 새 기관에 다니기 시작한 뒤 적응 과정을 살펴봐 주시면 좋겠습니다. 초기에 보이는 어려움은 일찍 도와주실수록 쉽게 풀립니다`
     : _band === "preschool"
-    ? `유치원·초등학교 등 새 환경에 입학한 뒤 적응 과정을 살펴봐 주시면 좋겠습니다. 적응 초기의 어려움은 일찍 도울수록 쉽게 풀립니다`
+    ? `${schoolYearAge(info) === 5 ? "초등학교에" : "유치원이나 초등학교에"} 입학한 뒤 적응 과정을 살펴봐 주시면 좋겠습니다. 초기에 보이는 어려움은 일찍 도와주실수록 쉽게 풀립니다`
     : _band === "school"   // ★ [2차 12번] 만 7세 이상은 '입학한 뒤'를 쓰지 않는다
-    ? `학교 등 새로운 환경(학년·학급 변경 포함)으로 옮긴 뒤 적응 과정을 살펴봐 주시면 좋겠습니다. 적응 초기의 어려움은 일찍 도울수록 쉽게 풀립니다`
-    : `유치원·학교 등 새 환경에 입학한 뒤 적응 과정을 살펴봐 주시면 좋겠습니다. 적응 초기의 어려움은 일찍 도울수록 쉽게 풀립니다`;
+    ? `새 학년·새 학급이 시작되거나 학교를 옮긴 뒤 적응 과정을 살펴봐 주시면 좋겠습니다. 초기에 보이는 어려움은 일찍 도와주실수록 쉽게 풀립니다`
+    : `유치원이나 학교에 입학한 뒤 적응 과정을 살펴봐 주시면 좋겠습니다. 초기에 보이는 어려움은 일찍 도와주실수록 쉽게 풀립니다`;
 
   const has받침 = (word) => {
     if (!word) return false;
@@ -2019,25 +2031,25 @@ function buildRecommendations(selected, info, behaviors) {
 
   const KEY_DESC = {
     // ★ [20 낱말] "적당한 시점에" → "적절한 시기에" / [21 말끝 변주] "~지원해 주세요·도와주세요·병행을 권합니다" 반복을 바꾼다
-    "후속 ABA 치료 권고":          { cat: "therapy",    desc: `${fn}의 안정적인 발달과 배운 기술의 유지를 위해, 적절한 시기에 후속 ABA 치료를 검토해 주시기를 권합니다. 종결 후에도 필요하시면 단기 집중 회기나 컨설팅을 받으실 수 있습니다` },
-    "언어치료 병행 권고":          { cat: "therapy",    desc: `의사소통 발달을 위해 언어치료를 함께 받으시는 것이 좋겠습니다. 표현·수용 언어에 전문적인 지원이 더해지면 ${fn}에게 도움이 됩니다` },
-    "감각통합치료 병행 권고":      { cat: "therapy",    desc: `감각 반응을 안정시키고 일상 활동 참여를 늘리기 위해 감각통합치료를 함께 받아 보시기를 권합니다` },
+    "후속 ABA 치료 권고":          { cat: "therapy",    desc: `${(mastery && mastery.total > 0 && mastery.done >= mastery.total) ? `${fn}${이가(fn)} 익힌 기술이 새로운 환경에서도 잘 유지되는지 꾸준히 살펴 주시기 바랍니다. 이후 새로운 목표가 생기거나 도움이 필요하실 때 후속 ABA 치료나 상담을 다시 검토하실 수 있습니다` : (mastery && mastery.total > 0 && mastery.done === 0) ? `연습해 온 기술을 이어서 익힐 수 있도록, 필요하실 때 후속 ABA 치료를 검토해 주시기를 권합니다. 짧은 기간의 집중 수업이나 상담도 받으실 수 있습니다` : `배운 기술을 유지하고 더 키워 가기 위해, 필요하실 때 후속 ABA 치료를 검토해 주시기를 권합니다. 짧은 기간의 집중 수업이나 상담도 받으실 수 있습니다`}` },
+    "언어치료 병행 권고":          { cat: "therapy",    desc: `말을 알아듣고 표현하는 부분을 전문적으로 지원받을 수 있도록 언어치료를 받아 보시는 편이 좋습니다` },
+    "감각통합치료 병행 권고":      { cat: "therapy",    desc: `감각 반응을 안정시키고 일상 활동 참여를 늘리는 데 감각통합치료를 받아 보시는 것도 도움이 됩니다` },
     "유치원·학교 입학 후 적응 모니터링": { cat: "transition", desc: transitionDesc },
-    "일반화·유지 위한 재평가":     { cat: "monitor",    desc: `배운 기술이 잘 유지되고 여러 상황에서 쓰이는지 확인하기 위해 약 6개월 뒤 재평가를 받아 보시기를 권합니다. 객관적인 평가를 바탕으로 다음 단계를 정할 수 있습니다` },
+    "일반화·유지 위한 재평가":     { cat: "monitor",    desc: `배운 기술이 잘 유지되고 여러 상황에서 쓰이는지 확인하기 위해 약 6개월 뒤 재평가를 받아 보시기를 권합니다. 평가 결과에 따라 추가 지원이 필요한지 판단할 수 있습니다` },
     "가정 내 행동지원 지속":       { cat: "family",     desc: (String(info?.finalHomeMaintenance || "").replace(/<!--(?:SELECTED|MYNOTE|AUTOBASE):[\s\S]*?-->/g, "").trim()
-      ? `종결 후에도 가정에서 일관된 행동 지원을 이어 가시는 것이 중요합니다. 이 보고서의 '가정에서의 유지 방안'을 참고하셔서 ${fn}의 발달이 끊기지 않도록 꾸준히 살펴 주시면 됩니다`   // ★ [2차 4번] '이어가 … 이어 가시는' 반복·띄어쓰기 불일치
+      ? `종결 후에도 이 보고서의 '가정에서의 유지 방안'에 적은 방법을 꾸준히 이어 가 주시기를 권합니다`   // ★ [2차 4번] '이어가 … 이어 가시는' 반복·띄어쓰기 불일치
       // ★ [없는 칸 안내] '가정에서의 유지 방안' 칸이 비어 인쇄되지 않는데 "본 보고서의 가정 유지 방안을 참고하셔서"가 나갔다.
-      : `종결 후에도 가정에서 일관된 행동 지원을 이어 가시는 것이 중요합니다. ${fn}의 발달이 끊기지 않도록 꾸준히 살펴 주시면 됩니다`) },   // ★ [2차 4번]
-    "또래 상호작용 기회 확대 권고": { cat: "family",     desc: `또래와 어울릴 기회를 늘려 주시면 좋습니다. 놀이터·소그룹 활동·또래 만남을 통해 ${fn}${josa이가(fn)} 사회적 기술을 일상에서 연습할 기회를 마련해 주시면 됩니다` },
+      : `종결 후에도 센터에서 배운 행동을 가정에서 칭찬하고, 일과를 미리 알려 주는 등 일관된 도움을 이어 가 주시기를 권합니다`) },   // ★ [2차 4번]
+    "또래 상호작용 기회 확대 권고": { cat: "family",     desc: `놀이터·소그룹 활동 등에서 ${fn}${josa이가(fn)} 또래와 어울리며 사회성을 연습할 기회를 늘려 주시면 좋겠습니다` },
     // ★ [18 낱말] "가능한 빨리" → "가능한 한 빨리"
     // ★ [3차 12번] 등록된 도전적 행동 기록이 없으면 "도전적 행동이 다시 늘거나"를 넣지 않는다
-    "필요 시 BCBA 컨설팅 재개":    { cat: "monitor",    desc: `${selfStimOnly ? "반복적인 자기자극 행동이 늘거나 " : _behavCue ? "도전적 행동이 다시 늘거나 " : ""}배운 기술이 한동안 다시 나빠지는 모습이 보이면, 가능한 한 빨리 BCBA(행동분석전문가) 컨설팅을 의뢰해 주세요` }
+    "필요 시 BCBA 컨설팅 재개":    { cat: "monitor",    desc: `${selfStimOnly ? "같은 행동을 되풀이하는 일이 다시 늘거나 " : _behavCue ? "문제 행동이 다시 늘거나 " : ""}배운 기술이 눈에 띄게 줄어들면, 되도록 빨리 센터로 연락하셔서 행동분석전문가(BCBA)의 상담을 받아 보시기 바랍니다` }
   };
 
   const CAT_NAMES = {
     therapy:    "후속 치료 권고",
-    transition: "환경 전환기 지원",
-    monitor:    "정기 점검과 재평가",
+    transition: "새 기관 적응 살피기",
+    monitor:    "재평가와 상담",
     family:     "가정과 사회적 환경에서의 지속"
   };
   const CAT_ORDER = ["therapy", "transition", "family", "monitor"];
@@ -2054,7 +2066,7 @@ function buildRecommendations(selected, info, behaviors) {
   if (cats.length === 0) return "";
   // ★ [문장 3차] 고른 칩에 맞춰 제목을 — '가정' 칩만 골랐는데 "가정과 사회적 환경에서의 지속"이었다
   const _famHome = selected.includes("가정 내 행동지원 지속"), _famPeer = selected.includes("또래 상호작용 기회 확대 권고");
-  CAT_NAMES.family = _famHome && _famPeer ? "가정과 사회적 환경에서의 지속" : _famHome ? "가정에서의 지속" : "또래 관계 넓히기";
+  CAT_NAMES.family = _famHome && _famPeer ? "가정과 또래 관계에서 이어 가기" : _famHome ? "가정에서의 지속" : "또래 관계 넓히기";
 
   const intro = `${fn}의 치료 종결과 관련하여, 앞으로의 발달과 적응을 위해 다음을 권해 드립니다.`;
 
@@ -2070,10 +2082,16 @@ function buildRecommendations(selected, info, behaviors) {
 
   const catParagraphs = cats.map(c => buildCatPara(c, byCategory[c]));
 
-  const closing = `위 권고는 ${fn}의 현재 발달 상황을 고려한 안내입니다. 어려움이 있으시거나 추가 상담이 필요하시면 센터로 문의해 주세요.`;   // ★ [5차 19번] 앱에 가정 환경 정보가 없어 '가정 환경을 고려한'을 뺀다
+  // ★ [종결 2차] 모두 숙달한 아이의 '후속 ABA' 문장은 권고가 아니라 살피기라 제목도 맞춘다 · BCBA 칩에 이미 '센터로 연락'이 있으면 문의 안내를 겹치지 않게
+  const _keepWatch = mastery && mastery.total > 0 && mastery.done >= mastery.total && (byCategory.therapy || []).length === 1 && selected.includes("후속 ABA 치료 권고");
+  const closing = selected.includes("필요 시 BCBA 컨설팅 재개") ? `위 권고는 종결 시점 ${fn}의 발달 상황을 바탕으로 한 안내입니다.` : `위 권고는 종결 시점 ${fn}의 발달 상황을 바탕으로 한 안내입니다. 어려움이 있으시거나 상담이 필요하시면 센터로 문의해 주세요.`;   // ★ [5차 19번] 앱에 가정 환경 정보가 없어 '가정 환경을 고려한'을 뺀다
 
   // ★ [21 빈 줄] 머리 문장과 첫 ▸ 사이 빈 줄을 뺀다
-  return `${intro}\n${catParagraphs.join("\n\n")}\n\n${closing}`.replace(/이\(가\)/g, 이가(fn));
+  return `${intro}\n${catParagraphs.join("\n\n")}\n\n${closing}`.replace(/이\(가\)/g, 이가(fn))
+    .replace("▸ 후속 치료 권고", _keepWatch ? "▸ 유지 확인과 후속 상담" : "▸ 후속 치료 권고")
+    .replace("▸ 가정에서의 지속", "▸ 가정에서 이어 가기")
+    .replace("▸ 재평가와 상담", (selected.includes("필요 시 BCBA 컨설팅 재개") && !selected.includes("일반화·유지 위한 재평가")) ? "▸ 다시 도움이 필요할 때" : (!selected.includes("필요 시 BCBA 컨설팅 재개") ? "▸ 재평가" : "▸ 재평가와 상담"))
+    .replace("▸ 새 기관 적응 살피기", ageBand(info) === "school" ? "▸ 새 환경 적응 살피기" : "▸ 새 기관 적응 살피기");
 }
 
 function buildHandover(selected, info) {
@@ -2092,25 +2110,25 @@ function buildHandover(selected, info) {
 
   const KEY_DESC = {
     // ★ [57 문구] "칭찬 … 짧은 칭찬 말" 칭찬 두 번 / [13 구어체] 게·돼·됐 → 것이·되어·이루어졌습니다 / [52-⑥] 영어 '(prompt fading)' 뺌
-    "사회적 강화에 잘 반응":           { cat: "reinforce", desc: `칭찬·박수·하이파이브를 좋아합니다. 칭찬과 관심만으로도 배우려는 마음이 이어지는 편이어서, 이런 자연스러운 보상을 활용하시기를 권합니다` },
-    "선호 간식 효과적":                { cat: "reinforce", desc: `좋아하는 간식이 강한 동기가 됩니다. 학습 직전이나 직후에 짧게 주면 효과가 좋습니다(보호자와 미리 협의한 간식만)` },
-    "토큰 시스템 활용":                { cat: "reinforce", desc: `토큰을 모아 좋아하는 활동으로 바꾸는 토큰 시스템이 효과적이었습니다. ${fn}${은는(fn)} 진행 상황이 눈에 보일 때 더 오래 참여합니다` },
-    "캐릭터·스티커 선호":              { cat: "preference", desc: `좋아하는 캐릭터나 스티커가 있습니다. 학습 자료에 그 캐릭터를 쓰면 흥미와 집중도가 올라갑니다` },
-    "음악·노래 활동 선호":             { cat: "preference", desc: `음악이나 노래가 들어간 활동에 적극적으로 참여합니다. 새 개념을 노래로 만들면 빨리 익히는 강점이 있습니다` },
-    "신체 활동 좋아함":                { cat: "preference", desc: `움직임이 많은 활동, 신체 놀이, 점프·달리기 같은 대근육 활동을 좋아합니다. 학습 사이에 짧은 신체 휴식이 집중력 회복에 효과적입니다` },
-    "구조화된 환경 필요":              { cat: "caution",   desc: `학습 환경이 분명하게 짜여 있을 때 안정적으로 참여합니다. 시각적 일정표, 활동 순서 안내, 일정한 자리 배치 등이 도움이 됩니다` },
-    "전환 시 사전 예고 필요":          { cat: "caution",   desc: `활동 전환이나 환경 변화 시 사전 예고가 필요합니다. "5분 후에 끝낼 거예요", "다음에는 블록 놀이를 할 거예요" 같은 안내가 적응에 도움이 됩니다` },
-    "특정 자극에 민감":                { cat: "caution",   desc: `큰 소리, 강한 빛, 붐비는 환경 같은 감각 자극에 민감하게 반응할 수 있습니다. 새 환경에는 조금씩 익숙해지도록 하고, 힘들 때 쉴 수 있는 방법을 미리 정해 두시기를 권합니다` },
-    "낯가림·새 환경 적응 시간 필요":   { cat: "caution",   desc: `처음 만나는 사람이나 낯선 곳에 적응하는 데 시간이 걸리는 편입니다. 새 기관에서는 처음 1~2회를 짧게, 친해지는 시간 위주로 진행해 주시면 좋습니다` },
-    "공동 주의 단서 효과적":           { cat: "strategy",  desc: `눈맞춤·손가락 가리키기 같은 공동 주의 단서를 활용하면 지시 따르기와 학습 효과가 좋아집니다` },
-    "촉구 단계적 소거 효과":           { cat: "strategy",  desc: `신체 촉구 → 시범 → 언어 촉구 순으로 촉구를 줄였을 때 가장 안정적으로 배웠습니다` }
+    "사회적 강화에 잘 반응":           { cat: "reinforce", desc: `${(selected.includes("선호 간식 효과적") || selected.includes("토큰 시스템 활용")) ? "칭찬·박수·하이파이브를 좋아합니다. 칭찬과 관심에 잘 반응하는 편이어서, 이런 자연스러운 보상을 함께 활용하시기를 권합니다" : "칭찬·박수·하이파이브를 좋아합니다. 칭찬과 관심만으로도 의욕이 이어지는 편이어서, 이런 자연스러운 보상을 활용하시기를 권합니다"}` },
+    "선호 간식 효과적":                { cat: "reinforce", desc: `좋아하는 간식이 큰 동기가 됩니다. ${ageBand(info) === "school" ? "가능한 상황에서 " : ""}활동을 마친 직후 조금씩 주면 효과가 좋으며, 간식 종류는 보호자께서 새 기관 선생님과 미리 정해 두시면 좋습니다` },
+    "토큰 시스템 활용":                { cat: "reinforce", desc: `스티커나 칩을 모으면 좋아하는 활동으로 바꿔 주는 방법(토큰제)이 효과적이었습니다. ${fn}${은는(fn)} 보상까지 얼마나 남았는지 눈으로 볼 수 있을 때 더 오래 참여합니다` },
+    "캐릭터·스티커 선호":              { cat: "preference", desc: `좋아하는 캐릭터나 스티커가 있어, ${ageBand(info) === "toddler" ? "놀이 자료" : "학습 자료"}에 활용하면 흥미와 집중이 높아집니다` },
+    "음악·노래 활동 선호":             { cat: "preference", desc: `음악이나 노래가 들어간 활동에 적극적으로 참여하며, 새로운 내용을 노래로 만들면 빨리 익히는 편입니다` },
+    "신체 활동 좋아함":                { cat: "preference", desc: `점프·달리기처럼 몸을 많이 움직이는 놀이를 좋아합니다. 활동 사이에 잠깐 몸을 움직이는 시간을 주면 집중이 다시 살아납니다` },
+    "구조화된 환경 필요":              { cat: "caution",   desc: `하루 일과와 자리가 분명하게 정해져 있을 때 안정적으로 참여합니다. 그림 일정표, 활동 순서 안내, 일정한 자리 배치가 도움이 됩니다` },
+    "전환 시 사전 예고 필요":          { cat: "caution",   desc: `활동이 바뀌거나 장소가 달라질 때 미리 알려 주는 것이 필요합니다. ${ageBand(info) === "school" ? `"5분 뒤에 정리할 거예요", "다음은 국어 시간이에요"` : (!ageBand(info) ? `"5분 뒤에 끝낼 거예요", "다음은 ○○ 시간이에요"` : `"5분 뒤에 끝낼 거예요", "다음에는 블록 놀이를 할 거예요"`)} 같은 안내가 적응에 도움이 됩니다` },
+    "특정 자극에 민감":                { cat: "caution",   desc: `큰 소리, 강한 빛, 붐비는 곳 같은 자극에 예민하게 반응할 수 있어, 힘들 때 쉴 수 있는 방법을 미리 정해 두시기를 권합니다` },
+    "낯가림·새 환경 적응 시간 필요":   { cat: "caution",   desc: `처음 만나는 사람이나 낯선 곳에 익숙해지는 데 시간이 걸리는 편입니다. ${(ageBand(info) === "school" || schoolYearAge(info) === 5) ? "적응 초기에는 담임 선생님과 친해질 시간을 충분히 갖도록 배려해 주시면 좋습니다" : !ageBand(info) ? "적응 초기에는 선생님과 친해질 시간을 충분히 갖도록 배려해 주시면 좋습니다" : "새 기관에서는 첫 며칠은 짧게 머물면서 선생님과 친해지는 데 중점을 두고 시작해 주시면 좋습니다"}` },
+    "공동 주의 단서 효과적":           { cat: "strategy",  desc: `말로 안내할 때 눈을 맞추거나 손가락으로 가리켜 함께 보게 하면, 지시를 더 잘 따르고 배우는 속도도 빨라집니다` },
+    "촉구 단계적 소거 효과":           { cat: "strategy",  desc: `처음에는 손을 잡고 함께 해 주고, 다음에는 시범을 보여 주고, 마지막에는 말로만 알려 주는 순서로 도움을 줄여 갔을 때 가장 안정적으로 배웠습니다` }
   };
 
   const CAT_NAMES = {
-    reinforce:  "효과적인 강화 방식",
-    preference: "선호 활동·자극",
-    caution:    "주의사항·환경 고려 요인",
-    strategy:   "효과적이었던 중재 전략"
+    reinforce:  "잘 통했던 칭찬과 보상",
+    preference: "좋아하는 것과 활동",
+    caution:    "새 환경에서 배려가 필요한 점",
+    strategy:   "도움이 되었던 지도 방법"
   };
   const CAT_ORDER = ["reinforce", "preference", "strategy", "caution"];
 
@@ -2127,8 +2145,8 @@ function buildHandover(selected, info) {
 
   // ★ [26 나이별 기관] 만 나이로 기관 이름을 고른다
   const _band = ageBand(info);
-  const _inst = _band === "toddler" ? "어린이집" : _band === "preschool" ? "유치원, 초등학교" : _band === "school" ? "학교" : "유치원, 학교";
-  const intro = `${fn}${이가(fn)} 종결 후 다른 기관(${_inst}, 후속 치료 기관 등)에서도 잘 적응할 수 있도록, 치료 기간에 관찰한 특성과 효과가 좋았던 방법을 정리하였습니다. 새 기관 선생님께 전해 주시면 좋습니다.`;   // ★ [문장 3차] 읽는 사람(보호자→새 기관)을 밝힘
+  const _inst = _band === "toddler" ? "어린이집, 유치원" : _band === "preschool" ? (schoolYearAge(info) === 5 ? "유치원, 초등학교" : "어린이집, 유치원") : _band === "school" ? "학교" : "유치원, 학교";
+  const intro = `${fn}${이가(fn)} 치료를 마친 뒤 다른 기관(${_inst}, 후속 치료 기관 등)에서도 잘 적응할 수 있도록, 치료 기간에 관찰한 특성과 효과가 좋았던 방법을 정리하였습니다.`;   // ★ [문장 3차] 읽는 사람(보호자→새 기관)을 밝힘
 
   const buildCatPara = (cat, descs) => {
     const heading = `▸ ${CAT_NAMES[cat]}`;
@@ -2142,9 +2160,9 @@ function buildHandover(selected, info) {
   const catParagraphs = cats.map(c => buildCatPara(c, byCategory[c]));
 
   // ★ [15-⑤ 조사] "유찬이가 본 센터의 치료 기간에 관찰된 특성" → "유찬이의 본 센터 치료 기간에 관찰된 특성"
-  const closing = `새로운 곳에서는 충분한 적응 시간을 두고 조금씩 접근해 주시기를 바랍니다. 인계와 관련해 추가 상담이 필요하시면 센터로 문의해 주세요.`;
+  const closing = selected.includes("낯가림·새 환경 적응 시간 필요") ? "" : `새로운 곳에서는 충분한 적응 시간을 두고 조금씩 다가가 주시기를 바랍니다.`;   // 낯가림 칩과 같은 말   // 센터 문의 안내는 권고사항 끝에 있어 뺌
 
-  return `${intro}\n\n${catParagraphs.join("\n\n")}\n\n${closing}`;
+  return `${intro}\n\n${catParagraphs.join("\n\n")}${closing ? `\n\n${closing}` : ""}`;
 }
 
 function buildInterimSummary(selected, info) {
@@ -2926,7 +2944,7 @@ function buildInterimHighlights(domAvgs, stos, info, dailyMemos) {
   return `${intro}\n\n${items}`;
 }
 
-function buildHomeMaintenance(selected, info, behaviors) {   // ★ [3차 다] 도전적 행동 기록을 함께 받는다
+function buildHomeMaintenance(selected, info, behaviors, mastery = null) {   // ★ [3차 다] 도전적 행동 기록을 함께 받는다
   if (!selected || selected.length === 0) return "";
   const fn = childCallName((info?.name || "")) || "아동";
 
@@ -2948,36 +2966,37 @@ function buildHomeMaintenance(selected, info, behaviors) {   // ★ [3차 다] �
 
   const KEY_DESC = {
     // ★ [13 구어체] 게 → 것이 / [18] 가능한 빨리 → 가능한 한 빨리 / [57] 시각적 일정표 칩을 새 제목 '예측과 전환 돕기'로 옮김
-    "일관된 강화 유지":           { cat: "reinforce",      desc: `${fn}${이가(fn)} 바른 행동을 하면 바로 칭찬하고 관심을 주세요. 칭찬과 관심 같은 자연스러운 보상으로 익힌 행동은 일상에서 더 오래 유지되는 경우가 많습니다` },
-    "일상 루틴에 통합":           { cat: "routine",        desc: `익힌 기술이 센터 수업에서만 쓰이지 않도록, 식사·놀이·외출 같은 일상 활동에서도 써 볼 기회를 만들어 주세요. 식사 때 요청하기, 놀이 중 차례 지키기처럼 일상 흐름에 넣으시면 됩니다` },
-    "가족 모두 같은 방식 적용":   { cat: "consistency",    desc: `보호자와 다른 양육자가 같은 방식으로 일관되게 대응해 주시는 것이 중요합니다. ${fn}${이가(fn)} 어떤 상황에서도 같은 기준과 반응을 경험할 때 학습한 행동이 유지됩니다` },
-    "선호 활동을 활용":           { cat: "reinforce",      desc: `${fn}${이가(fn)} 좋아하는 놀이나 활동을 학습과 연결해 주시면 자연스러운 동기가 됩니다. 책을 보기 전에 간단한 지시 따르기, 간식을 먹기 전에 요청하기처럼 연습할 수 있습니다` },
-    "일반화 환경 다양화":         { cat: "generalization", desc: `센터에서 익힌 기술이 가정 밖에서도 나오도록, 마트·공원·친척 집 등 새로운 장소에서도 연습해 보세요` },
+    "일관된 강화 유지":           { cat: "reinforce",      desc: `${fn}${이가(fn)} 배운 행동을 하면 바로 칭찬하고 관심을 보여 주세요. 이렇게 일상에서 자연스럽게 주는 보상을 꾸준히 이어 가시면 효과가 오래갑니다` },
+    "일상 루틴에 통합":           { cat: "routine",        desc: `센터에서 배운 기술을 식사·놀이·외출 같은 일상 활동에서도 써 볼 기회를 만들어 주세요. 식사 때 원하는 것 말하기, 놀이 중 차례 지키기처럼 하루 흐름 속에 넣으시면 됩니다` },
+    "가족 모두 같은 방식 적용":   { cat: "consistency",    desc: `보호자와 다른 가족이 같은 방식으로 대해 주시는 것이 중요합니다. ${fn}${이가(fn)} 누구에게서나 같은 기준과 반응을 경험할 때 배운 행동이 오래 유지됩니다` },
+    "선호 활동을 활용":           { cat: "reinforce",      desc: `${fn}${이가(fn)} 좋아하는 놀이를 하거나 간식을 먹기 전에 배운 기술을 한 번 써 보게 하시면 자연스러운 동기가 됩니다` },
+    "일반화 환경 다양화":         { cat: "generalization", desc: `센터에서 배운 기술을 집 밖에서도 쓸 수 있도록, 마트·공원·친척 집 같은 새로운 장소에서도 연습해 보세요` },
     // ★ [3차 다] 기능이 감각(자기자극)인 행동이 있으면 "바로 반응하지 마시고"를 붙이지 않는다 (중간보고서 3차 3번 (다)와 같은 규칙)
     // ★ [3차 B] 자해 성격의 행동(3차 1번과 같은 판정 isSelfInjuryBehavior)이 있어도 같이 뺀다
     // ★ [7차 1번] 다른 사람을 향한 공격 행동(isAggressionBehavior)이 있으면 "바로 반응하지 마시고" 대신 안전 문장(중간보고서 주의사항과 같은 틀)을 쓴다
     "도전 행동 발생 시 무관심 후 대안 행동 강화": { cat: "regression", desc: _aggSafeNames.length > 0
-      ? `${_aggSafeAct}이 다시 나올 때는 ${fn}${josa과와(fn)} 주변 사람이 다치지 않도록 바로 막아 안전을 먼저 확보하시고, ${fn}${이가(fn)} 적절한 대체 행동을 보일 때 바로 칭찬과 관심을 주세요`   // ★ [7차 1번]
+      ? `${_aggSafeAct}이 다시 나오면 ${fn}${josa과와(fn)} 주변 사람이 다치지 않도록 바로 막아 안전을 먼저 확보하시는 편이 좋습니다. 이후 ${fn}${이가(fn)} 말이나 몸짓처럼 알맞은 방법으로 요구하면 바로 들어주고 칭찬해 주세요`   // ★ [7차 1번]
       : (Array.isArray(behaviors) && behaviors.some(b => b && String(b.name || "").trim() && ((b.funcs || []).includes("sensory") || isSelfInjuryBehavior(String(b.name || "").trim()))))   // ★ [3차 B]
-      ? `${fn}${이가(fn)} 적절한 대체 행동을 보일 때 바로 칭찬과 관심을 주세요`   // ★ [3차 다]
-      : `도전적 행동이 다시 나오면 다칠 위험이 없는 한 크게 반응하지 마시고, ${fn}${이가(fn)} 적절한 대체 행동을 보일 때 바로 칭찬과 관심을 주세요` },   // ★ [문장 3차] 안전 문장과 부딪히지 않게
-    "정기적 부모 모니터링":       { cat: "monitor",        desc: `주 1회 정도 ${fn}의 행동과 학습 기술 유지 상태를 짧게 점검하고 메모로 남겨 주세요. 작은 변화도 기록해 두시면 다음 단계 검토에 도움이 됩니다` },
-    "퇴행 시 즉시 ABA 치료 재개 검토": { cat: "regression", desc: `배운 기술이 한동안 다시 나빠지거나 새로운 도전적 행동이 늘어나면, ABA 치료 재개나 컨설팅을 검토해 주세요` },
-    "또래 상호작용 기회 정기 마련": { cat: "social",        desc: `놀이터·또래 만남·소그룹 활동 같은 기회를 정기적으로 만들어 주시면 사회적 기술 발달에 도움이 됩니다. ${fn}${josa이가(fn)} 또래 안에서 어울리도록 격려해 주세요` },
-    "시각적 일정표·사진 단서 활용": { cat: "predict",        desc: `필요하시면 시각적 일정표나 사진 단서를 활용해 주세요. ${fn}${이가(fn)} 다음에 일어날 일을 예측하고 전환 상황에 적응하는 데 도움이 됩니다` }
+      ? `문제 행동이 다시 나타나면 먼저 다칠 위험이 없는지 살펴 안전을 확보해 주시고, ${fn}${이가(fn)} 알맞은 방법으로 표현하거나 행동하면 그때 바로 칭찬하고 관심을 보여 주세요`   // ★ [3차 다]
+      : `떼쓰기 같은 행동이 나타나면 크게 반응하지 마시고 차분하게 기다려 주시되, 다칠 위험이 있을 때는 안전을 먼저 확보해 주세요. ${fn}${이가(fn)} 말이나 몸짓처럼 알맞은 방법으로 요구하면 바로 들어주고 칭찬해 주세요` },   // ★ [문장 3차] 안전 문장과 부딪히지 않게
+    "정기적 부모 모니터링":       { cat: "monitor",        desc: `주 1회 정도 ${fn}${이가(fn)} 배운 것을 잘 쓰고 있는지 짧게 적어 두세요. 적어 두신 기록은 재평가나 상담을 받으실 때 도움이 됩니다` },
+    "퇴행 시 즉시 ABA 치료 재개 검토": { cat: "relapse", desc: `배운 기술이 몇 주 넘게 눈에 띄게 줄거나 새로운 문제 행동이 늘어나면, 센터로 연락하셔서 다시 치료나 상담을 받으실지 검토해 주세요` },
+    "또래 상호작용 기회 정기 마련": { cat: "social",        desc: `놀이터·또래 만남·소그룹 활동 같은 기회를 정기적으로 만들어 주시면 사회성 발달에 도움이 됩니다. ${fn}${josa이가(fn)} 또래와 어울리도록 곁에서 격려해 주세요` },
+    "시각적 일정표·사진 단서 활용": { cat: "predict",        desc: `필요하시면 그림 일정표나 사진으로 하루 일과를 미리 보여 주세요. ${fn}${이가(fn)} 다음에 할 일을 알고 있으면 활동이 바뀔 때 덜 힘들어합니다` }
   };
 
   const CAT_NAMES = {
-    reinforce:      "일상 속 강화와 동기 유지",
-    routine:        "일상 루틴 안에서의 기술 통합",
-    consistency:    "일관성 있는 양육 환경",
-    generalization: "다양한 환경으로의 일반화",
-    monitor:        "정기적인 점검과 기록",
-    regression:     "퇴행이나 도전적 행동에 대한 대처",
-    social:         "또래·사회적 기회 마련",
-    predict:        "예측과 전환 돕기"
+    reinforce:      "일상 속 칭찬",
+    routine:        "일상 활동 속에서 연습하기",
+    consistency:    "가족 모두 같은 방식으로",
+    generalization: "여러 장소에서 연습하기",
+    monitor:        "살피고 적어 두기",
+    regression:     "문제 행동이 다시 나타날 때",
+    relapse:        "다시 도움이 필요할 때",
+    social:         "또래와 어울릴 기회",
+    predict:        "미리 알려 주기"
   };
-  const CAT_ORDER = ["consistency", "reinforce", "routine", "predict", "generalization", "social", "monitor", "regression"];
+  const CAT_ORDER = ["consistency", "reinforce", "routine", "predict", "generalization", "social", "monitor", "regression", "relapse"];
   // ★ [문장 3차] 권고사항 칸과 같은 내용(퇴행 시 컨설팅·또래 만남)이 두 칸에 나왔다 — 권고사항에서 이미 고른 것은 여기서 빼되, 이 칸이 비지 않을 때만
   {
     const _recSel = referralKeywordsOf(info && info.finalRecommendations);
@@ -2997,7 +3016,7 @@ function buildHomeMaintenance(selected, info, behaviors) {   // ★ [3차 다] �
   const cats = CAT_ORDER.filter(c => byCategory[c]);
   if (cats.length === 0) return "";
 
-  const intro = `${fn}${이가(fn)} 치료에서 익힌 기술을 가정에서도 이어 가도록, 다음 방안을 안내해 드립니다.`;
+  const intro = `${fn}${이가(fn)} 치료에서 ${mastery && mastery.total > 0 && mastery.done === 0 ? "연습한" : "익힌"} 기술을 가정에서도 이어 가도록, 다음 방안을 안내해 드립니다.`;
 
   const buildCatPara = (cat, descs) => {
     const intro = `▸ ${CAT_NAMES[cat]}`;
@@ -3010,9 +3029,12 @@ function buildHomeMaintenance(selected, info, behaviors) {   // ★ [3차 다] �
 
   const catParagraphs = cats.map(c => buildCatPara(c, byCategory[c]));
 
-  const closing = `위 방안은 ${fn}의 발달 상황과 가정 환경에 맞춰 조정해 주시고, 꾸준히 적용하시는 것이 효과를 유지하는 데 중요합니다.`;   // ★ [문장 3차] 바로 아래 권고사항 끝 문장과 같은 문의 안내라 뺌
+  const _onlyReg = selected.filter(k => KEY_DESC[k]).every(k => k === "퇴행 시 즉시 ABA 치료 재개 검토");   // '연락'만 있으면 '꾸준히 적용' 끝말이 어색
+  const closing = _onlyReg ? "" : `위 방안을 ${fn}의 발달 상황과 가정 환경에 맞게 조정하여 꾸준히 적용해 주시면 ${mastery && mastery.total > 0 && mastery.done === 0 ? "연습해 온 기술을 익혀 가는" : "배운 기술을 유지하는"} 데 도움이 됩니다.`;   // ★ [문장 3차] 바로 아래 권고사항 끝 문장과 같은 문의 안내라 뺌
 
-  return `${intro}\n\n${catParagraphs.join("\n\n")}\n\n${closing}`;
+  // ★ [종결 2차] '선호 활동' 칩이 '일상 속 칭찬' 제목 아래 들어갔다 — 고른 칩에 맞게 제목
+  return `${intro}\n\n${catParagraphs.join("\n\n")}${closing ? `\n\n${closing}` : ""}`
+    .replace("▸ 일상 속 칭찬", selected.includes("선호 활동을 활용") ? (selected.includes("일관된 강화 유지") ? "▸ 칭찬과 좋아하는 것 활용하기" : "▸ 좋아하는 것 활용하기") : "▸ 일상 속 칭찬");
 }
 
 function buildIepReferralReason(selected, info) {
@@ -3271,30 +3293,30 @@ function buildReferralReason(selected, info) {
   const i_ga = josa이가(fn) === "이" ? "이" : "가";
 
   const KEY_DESC = {
-    "표현 언어 지연":          { cat: "lang",   desc: "원하는 것을 언어로 표현하거나 의사를 전달하는 데 제한이 있는 양상" },
-    "수용 언어 지연":          { cat: "lang",   desc: "주변 사람의 말이나 지시 이해에 시간이 필요한 양상" },
-    "비구어/제한된 발성":     { cat: "lang",   desc: "발성 자체가 적어 의사 표현이 매우 제한적인 상태" },
-    "또래 상호작용 어려움":   { cat: "social", desc: "또래와 어울리거나 협동 놀이를 하는 데 어려움" },
-    "눈맞춤·공동주의 부족":  { cat: "social", desc: "눈맞춤 교환이나 공동 주의 행동의 부족" },
-    "사회적 단서 이해 부족":  { cat: "social", desc: "표정·몸짓 등 사회적 신호 변별의 어려움" },
+    "표현 언어 지연":          { cat: "lang",   desc: "원하는 것을 말로 표현하거나 뜻을 전하기 어려워하는 모습" },
+    "수용 언어 지연":          { cat: "lang",   desc: "다른 사람의 말이나 지시를 알아듣는 데 시간이 걸리는 모습" },
+    "비구어/제한된 발성":     { cat: "lang",   desc: "소리 내어 말하는 일이 적어 뜻을 전하기가 매우 어려운 모습" },
+    "또래 상호작용 어려움":   { cat: "social", desc: "또래와 어울리거나 함께 노는 것을 어려워하는 모습" },
+    "눈맞춤·공동주의 부족":  { cat: "social", desc: "눈을 맞추거나 다른 사람이 가리킨 것을 함께 보는 일이 적은 모습" },
+    "사회적 단서 이해 부족":  { cat: "social", desc: "표정이나 몸짓의 뜻을 알아차리기 어려워하는 모습" },
     // ★ [도전 행동 예시 제거] "떼쓰기, 자해, 공격적 행동"을 고정으로 적어, 자해·공격이 없던 아동에게도 찍혔다
     //    (중간보고서에서는 같은 이유로 이미 뺐다). 실제 행동명은 도전적 행동 입력란에 적는다.
-    "도전 행동":               { cat: "behav",  desc: "감정 표현이나 좌절 상황에서 나타나는 도전적 행동" },
-    "자기자극·상동 행동":    { cat: "behav",  desc: "활동 참여를 방해하는 반복적인 자기자극 행동" },
-    "변화·전환 어려움":      { cat: "behav",  desc: "환경이나 일과 변화 시 전환 적응의 어려움" },
-    "자조 기술 부족":          { cat: "adapt",  desc: "식사, 옷 입기, 화장실 사용 등 일상생활 기술에서 또래보다 지원이 더 필요한 상태" },
+    "도전 행동":               { cat: "behav",  desc: "뜻대로 되지 않을 때 문제 행동이 나타나는 모습" },
+    "자기자극·상동 행동":    { cat: "behav",  desc: "같은 동작이나 소리를 되풀이하는 행동이 활동 참여를 방해하는 모습" },
+    "변화·전환 어려움":      { cat: "behav",  desc: "일과나 장소가 바뀔 때 적응하기 어려워하는 모습" },
+    "자조 기술 부족":          { cat: "adapt",  desc: "식사, 옷 입기, 화장실 사용 같은 일상 기술에서 또래보다 도움이 더 필요한 모습" },
     // ★ [24 묶음] '학습 준비 부족'·'감각 처리 어려움'이 '일상 기능' 묶음에 들어가 있었다 — 각각 새 묶음으로 옮긴다
-    "학습 준비 부족":          { cat: "learn",  desc: "착석하기와 따라 하기 같은 기본 행동이 부족한 상태" },
-    "감각 처리 어려움":        { cat: "sensory", desc: "특정 감각 자극에 대한 과민·둔감 반응으로 일상 참여에 영향을 주는 양상" }
+    "학습 준비 부족":          { cat: "learn",  desc: "자리에 앉아 있기, 따라 하기 같은 기본 학습 행동이 어려운 모습" },
+    "감각 처리 어려움":        { cat: "sensory", desc: "소리·빛·촉감 같은 자극에 지나치게 예민하거나 둔하게 반응해 일상생활에 어려움을 겪는 모습" }
   };
 
   const CAT_NAMES = {
     lang:   "의사소통",
-    social: "사회적 상호작용",
+    social: "사회성",
     behav:  "행동 조절",
     learn:  "학습 준비",
-    adapt:  "일상 기능",
-    sensory: "감각 처리"
+    adapt:  "생활 기술",
+    sensory: "감각"
   };
   const CAT_ORDER = ["lang", "social", "behav", "learn", "adapt", "sensory"];
   // ★ [24 겹침] '표현 언어 지연'과 '비구어/제한된 발성'을 같이 고르면 같은 내용이 두 번 나갔다 — '비구어' 문장만 쓴다
@@ -3328,13 +3350,13 @@ function buildReferralReason(selected, info) {
   let para1;
   if (catLabels.length === 1) {
     // ★ [문장 3차] "○○는 … 어려움이 주된 호소 사항이었습니다" — 주어가 둘이고 '호소 사항'은 전문어
-    para1 = `${fn}${이가(fn)} 처음 센터에 왔을 때 보호자께서 주로 걱정하신 부분은 ${catLabels[0]} 면의 발달이었습니다.`;
+    para1 = `${fn}${이가(fn)} 처음 센터에 왔을 때 보호자께서는 ${catLabels[0]} 부분을 가장 걱정하셨습니다.`;
   } else if (catLabels.length === 2) {
     const conn = has받침(catLabels[0]) ? "과" : "와";
-    para1 = `${fn}${이가(fn)} 처음 센터에 왔을 때 보호자께서 주로 걱정하신 부분은 ${catLabels[0]}${conn} ${catLabels[1]} 면의 발달이었습니다.`;
+    para1 = `${fn}${이가(fn)} 처음 센터에 왔을 때 보호자께서는 ${catLabels[0]}${conn} ${catLabels[1]} 부분을 가장 걱정하셨습니다.`;
   } else {
     const front = catLabels.slice(0, -1).join(", ");
-    para1 = `${fn}${이가(fn)} 처음 센터에 왔을 때 보호자께서 주로 걱정하신 부분은 ${front}, ${catLabels[catLabels.length - 1]} 전반의 발달이었습니다.`;
+    para1 = `${fn}${이가(fn)} 처음 센터에 왔을 때 보호자께서는 ${front}, ${catLabels[catLabels.length - 1]} 등 여러 영역을 걱정하셨습니다.`;
   }
 
   let manyCount = 0;
@@ -3344,7 +3366,7 @@ function buildReferralReason(selected, info) {
   //    이런 낱말로 끝나면 '보였습니다'를 건너뛰고 다음 끝맺음을 쓰되, 바로 앞 문장과 같은 끝맺음은 피한다.
   let _prevEnd = "";
   const _pickEnd = (idx, lastWord) => {
-    const _bad = /(부족|어려움|상태)$/.test(lastWord) ? ["보였습니다"] : [];
+    const _bad = /(부족|어려움|상태)$/.test(lastWord) ? ["보였습니다"] : /모습$/.test(lastWord) ? ["확인되었습니다"] : [];
     for (let k = 0; k < _END.length; k++) {
       const c = _END[(idx + k) % _END.length];
       if (_bad.indexOf(c) >= 0 || c === _prevEnd) continue;
@@ -3359,10 +3381,16 @@ function buildReferralReason(selected, info) {
     // ★ [6차 7번] 항목 글에 묶음 이름이 이미 들어 있으면("학습 준비 면에서는 … 기본 학습 준비 행동의 부족") 묶음 이름을 앞에 다시 쓰지 않는다
     const _nameInDesc = descs.some(d => d.indexOf(catName) >= 0);
     // ★ [7차 11번] 영역이 하나뿐이면 바로 앞 문장(para1)에 같은 영역 이름이 있으므로 "구체적으로는 ○○ 면에서"의 이름을 다시 쓰지 않는다(이도)
-    const prefix = _nameInDesc ? (isFirst ? "구체적으로는" : "또한") : (isFirst ? (cats.length === 1 ? "구체적으로는" : `구체적으로는 ${catName} 면에서`) : `${catName} 면에서는`);
+    const prefix = _nameInDesc ? (isFirst ? "첫 관찰에서도" : "또한") : (isFirst ? (cats.length === 1 ? "첫 관찰에서도" : `첫 관찰에서는 ${catName} 면에서`) : `${catName} 면에서는`);
     const _manyFirst = descs.length >= 3 && manyCount === 0;
     const _end = _pickEnd(idx, _manyFirst ? "어려움" : descs[descs.length - 1]);   // ★ [5차 18번] · ★ [6차 7번]
 
+    // ★ [종결 2차] 모든 설명이 '~ 모습'으로 끝나 "모습을 보였습니다 / 볼 수 있었습니다"로 (관찰·나타나 겹침)
+    if (descs.every(d => /모습$/.test(d))) {
+      const _v = idx % 2 === 0 ? "보였습니다" : "볼 수 있었습니다";
+      const _list = descs.length === 1 ? descs[0] : descs.length === 2 ? `${descs[0]}${has받침(descs[0]) ? "과" : "와"} ${descs[1]}` : `${descs.slice(0, -1).join(", ")}, ${descs[descs.length - 1]}`;
+      return `${prefix} ${_list}을 ${_v}.`;
+    }
     if (descs.length === 1) {
       return `${prefix} ${descs[0]}${이가(descs[0])} ${_end}.`;
     }
@@ -3418,7 +3446,21 @@ function effectiveReferralReason(info) {
   return finalReferralFromIep(info);
 }
 
-function buildEndReason(selected, info) {
+// ★ [종결] 숙달 개수 — '영역별 완료 현황'과 같은 기준(데이터시트 목표, 시작 안 한 단계 제외)
+function finalMasteryOf(goals, periodEnd) {
+  const _skip = lateStartTaskIds(goals || [], periodEnd, true);
+  let total = 0, done = 0;
+  (goals || []).forEach(g => { if (!g || !g.includeInIep || !g.showInDaily) return; (g.tasks || []).forEach(t => { if (t.id != null && _skip.has(t.id)) return; total++; if ((t.listGroup || "1") === "2") done++; }); });
+  return { done, total };
+}
+
+function buildEndReason(selected, info, mastery = null) {   // ★ mastery {done,total}: 원장님 결정(종결 1번) — 숙달 비율에 따라 '모두/대부분/일부'
+  const _mr = mastery && mastery.total > 0 ? mastery.done / mastery.total : null;
+  const _goalTxt = _mr === null ? "치료를 시작할 때 세운 개별 목표를 여러 개 이루었습니다."
+    : _mr >= 1 ? "치료를 시작할 때 세운 개별 목표를 모두 이루었습니다."
+    : _mr >= 0.5 ? "치료를 시작할 때 세운 개별 목표를 대부분 이루었습니다."
+    : mastery.done > 0 ? "치료를 시작할 때 세운 개별 목표 가운데 일부를 이루었습니다."
+    : "치료를 시작할 때 세운 개별 목표를 꾸준히 연습해 왔습니다.";
   if (!selected || selected.length === 0) return "";
   const fn = childCallName((info?.name || "")) || "아동";
 
@@ -3435,18 +3477,24 @@ function buildEndReason(selected, info) {
   // ★ [문장 3차] 사유를 "~였고, ~였으며"로 한 문장에 이어 붙이던 것을 항목으로 나눈다.
   //    '대부분 안정적으로 도달'(과장)·'발현'(전문어)·"이행 시점" 반복·목록을 예고하고 줄글이 오던 도입문을 고침
   const KEY_DESC = {
-    "IEP 목표 달성":  "치료 시작 때 세운 IEP 목표를 여러 개 이루었습니다.",
-    "일반화 안정화":  "치료 중 익힌 기술을 가정과 기관 등 여러 환경에서도 쓰기 시작하였습니다.",
-    "다음 단계 이행": "유치원·학교 입학 등 다음 발달 단계로 넘어갈 시점이 되었습니다.",
-    "보호자 의사":    "보호자와 협의하여 종결 시점에 합의하였습니다.",
-    "가족 사정":      "이사·일정 변경 등 가정 사정으로 정기적인 치료를 이어 가기 어려워졌습니다.",
+    "IEP 목표 달성":  _goalTxt,
+    "일반화 안정화":  "치료에서 익힌 기술을 가정과 기관 등 여러 곳에서도 안정적으로 쓰게 되었습니다.",
+    // ★ [종결] 나이에 맞게(3세에 '학교', 9세에 '유치원'이 나갔다)
+    "다음 단계 이행": (() => { const b = ageBand(info); return b === "toddler" ? "어린이집·유치원 등 새로운 기관으로 옮길 시점이 되었습니다."
+      : b === "preschool" ? (schoolYearAge(info) === 5 ? "초등학교 입학을 앞두고 새로운 환경으로 옮길 시점이 되었습니다." : "유치원 등 새로운 기관으로 옮길 시점이 되었습니다.")
+      : b === "school" ? ((schoolYearAge(info) || 0) >= 12 ? "상급 학교 진학을 앞두고 새로운 환경으로 옮길 시점이 되었습니다." : "새 학년을 앞두고 새로운 환경으로 옮길 시점이 되었습니다.") : "새로운 교육 기관으로 옮길 시점이 되었습니다."; })(),
+    "보호자 의사":    "보호자께서 종결을 희망하셔서 협의를 거쳐 종결 시점을 정하였습니다.",
+    "가족 사정":      "가정의 사정으로 정기적인 치료를 이어 가기 어려워졌습니다.",   // ★ '이사·일정 변경'은 짐작이었다
     "치료 기간 만료": "예정된 치료 기간이 끝났습니다."
   };
   const _sel = selected.filter(l => KEY_DESC[l]);
   if (_sel.length === 0) return "";
-  const closing = `치료 기간에 보내 주신 협력에 감사드립니다.`;
+  const closing = `그동안 보내 주신 관심과 협조에 깊이 감사드립니다.`;
   if (_sel.length === 1) {
-    return `${KEY_DESC[_sel[0]]} 이에 따라 치료를 종결합니다.\n\n${closing}`;
+    const _partial = _sel[0] === "IEP 목표 달성" && mastery && mastery.total > 0 && mastery.done > 0 && mastery.done / mastery.total < 0.5;
+    if (_partial) return `치료를 시작할 때 세운 개별 목표 가운데 일부를 이룬 시점에서 치료를 마무리합니다.\n\n${closing}`;
+    if (_sel[0] === "치료 기간 만료") return `예정된 치료 기간이 끝나 치료를 종결합니다.\n\n${closing}`;
+    return `${KEY_DESC[_sel[0]]} 이러한 점을 고려하여 치료를 종결합니다.\n\n${closing}`;
   }
   return `다음과 같은 이유로 치료를 종결합니다.\n${_sel.map(l => `· ${KEY_DESC[l]}`).join("\n")}\n\n${closing}`;
 }
@@ -3566,7 +3614,9 @@ function stampState(text, savedStamp, currentStamp) {
 //    안 넘기면 예전 동작 그대로.
 function buildFinalSummary(goals, info, periodEnd, stos) {
   const fn = childCallName((info?.name || "")) || "아동";
-  const startDate = info?.evalStart || "";
+  // ★ [종결] 표의 '치료기간'은 첫 기록일부터인데 여기만 IEP 평가 시작일을 써서 날짜·개월 수가 달랐다(유나) — 첫 기록일을 쓴다
+  const _firstRec = (() => { let m = ""; (goals || []).forEach(g => { if (!g || !g.includeInIep) return; (g.tasks || []).forEach(t => Object.keys(t.daily || {}).forEach(d => { if (d && (!m || d < m)) m = d; })); }); return m; })();
+  const startDate = _firstRec || info?.evalStart || "";
   const endDate = periodEnd || info?.finalEndDate || info?.evalEnd || "";
   // 날짜 역전 방어 (입력이 거꾸로여도 정렬)
   const [startDateO, endDateO] = orderDateRange(startDate, endDate);
@@ -3584,7 +3634,7 @@ function buildFinalSummary(goals, info, periodEnd, stos) {
   //    기존엔 여기서 goals를 다시 묶어 buildGoalSeries를 우회했고, 그래서
   //    O·X 목표·중단 STO·측정방식 혼재 목표가 종합 평가에만 섞여 들어갔다.
   // ★ [6차 15번] '영역별 완료 현황'(5차 2번)과 같은 기준 — 보고 종료일 뒤에 처음 기록한 단계는 개수에서 뺀다
-  const cmp = buildStartEndCompare(stos || [], goals, lateStartTaskIds(goals, periodEnd));
+  const cmp = buildStartEndCompare(stos || [], goals, lateStartTaskIds(goals, periodEnd, true));
   const totalDomains = cmp.rows.length;
   const totalTasks = cmp.totalTasks;
   const totalMastered = cmp.totalMastered;
@@ -3592,7 +3642,7 @@ function buildFinalSummary(goals, info, periodEnd, stos) {
   const masterPct = cmp.masterPct;
 
   const topDomains = cmp.quotableRows
-    .filter(r => r.change !== null && r.change > 0)
+    .filter(r => r.change !== null && r.change >= 5)   // ★ [종결] 2%p를 '높아졌다'고 성과처럼 적었다 — 중간보고서와 같은 5 기준
     .sort((a, b) => b.change - a.change)
     .slice(0, 3);
   // %로 서술 가능한 영역이 하나도 없으면 null — 아래에서 %p 문장을 통째로 생략한다.
@@ -3647,42 +3697,77 @@ function buildFinalSummary(goals, info, periodEnd, stos) {
   }
   if (totalTasks > 0 && totalDomains > 0) {
     // ★ [보고서 2차] 의뢰 사유가 없으면 앞에 아무 말이 없는데 "이러한 출발점에서"로 시작했다 · '단계적'·'진행' 반복 줄임
-    para1Parts.push(`${referral ? "이러한 출발점에서 " : ""}${fn}의 발달 수준과 강점을 토대로 여러 영역의 학습 과제를 진행하였습니다.`);
+    // ★ [종결] 아이마다 똑같던 채움 문장 — 실제 영역 이름을 넣는다
+    const _dn = cmp.rows.map(r => String(r.domain || "").replace(/^([^:：]+)[:：]\s*(.+)$/, "$1($2)")).filter(Boolean);
+    para1Parts.push(`${referral ? "이러한 출발점에서 " : ""}${_dn.length > 0 && _dn.length <= 5 ? `${_dn.join(", ")} 영역의` : `${totalDomains}개 영역의`} 목표를 진행하였습니다.`);
   }
   const para1 = para1Parts.join(" ");
 
   // ★ [문장 3차] '대부분 안정적으로 습득'(실제 57%)·'효과적으로 이루어졌음' 과장 뺌, 표지 요약과 같은 %p 문장 뺌, '확인' 반복·'본' 반복 줄임
   const para2Parts = [];
+  // ★ [종결] '4개 중 4개' → '모두', 뜻이 흐린 채움 문장('성취 비율 외에도 …')과 '여러 … 단계적으로' 뺌
   if (totalMastered > 0) {
-    para2Parts.push(`치료 기간에 ${totalTasks}개 목표 중 ${totalMastered}개를 숙달하였습니다.`);
-    if (masterPct < 30) para2Parts.push(`성취 비율 외에도 ${fn}의 매 회기 참여와 시도가 치료 기간의 학습 진행에 바탕이 되었습니다.`);
+    para2Parts.push(totalMastered === totalTasks ? `치료 기간에 진행한 ${totalTasks}개 목표를 모두 숙달하였습니다.` : `치료 기간에 ${totalTasks}개 목표 중 ${totalMastered}개를 숙달하였습니다.`);
   } else if (totalTasks > 0) {
-    para2Parts.push(`치료 기간에 여러 학습 목표를 단계적으로 진행하였습니다.`);
+    para2Parts.push(`치료 기간에 ${totalTasks}개 목표를 진행하였으며, 종결 시점까지 숙달한 목표는 없었습니다.`);
   }
   if (avgChange === null && totalMastered > 0) {
     para2Parts.push(`목표별 기록 방식이 회기당 1회(O·X)여서 정반응률 평균은 산출하지 않았으며, 숙달한 목표 수로 진행을 살폈습니다.`);
   }
-  const para2 = para2Parts.join(" ");
+  // ★ [종결 7차] 'N개 중 M개 숙달'은 핵심 요약과 같은 말이라 뺀다(원장님 결정). 기록 방식 안내만 남긴다
+  const _oxNote = (avgChange === null && totalMastered > 0) ? `목표별 기록 방식이 회기당 1회(O·X)여서 정반응률 평균은 산출하지 않았으며, 숙달 여부로 진행을 살폈습니다.` : "";
+  const para2 = "";
 
+  // ★ [종결] '%포인트' 대신 중간보고서처럼 "A%에서 B%로" · 55%를 '강점 영역'이라 하던 것 뺌 · 'ESDM 자조기술: 식사' 쌍점 → 괄호
+  const _dl = (d) => String(d || "").replace(/^([^:：]+)[:：]\s*(.+)$/, "$1($2)");
+  const _rg = (t) => `${t.firstAvg}%에서 ${t.lastAvg}%로`;
   let para3 = "";
   if (topDomains.length >= 3) {
     const [t1, t2, t3] = topDomains;
-    para3 = `${t1.domain} 영역의 정반응률은 ${t1.firstAvg}%에서 ${t1.lastAvg}%로 ${t1.change}%포인트 높아졌고, ${t2.domain} 영역은 ${t2.change}%포인트, ${t3.domain} 영역은 ${t3.change}%포인트 높아졌습니다.`;
+    para3 = `${_dl(t1.domain)} 영역의 정반응률은 ${_rg(t1)}, ${_dl(t2.domain)} 영역은 ${_rg(t2)}, ${_dl(t3.domain)} 영역은 ${_rg(t3)} 높아졌습니다.`;
   } else if (topDomains.length === 2) {
     const [t1, t2] = topDomains;
-    para3 = `${t1.domain} 영역의 정반응률은 ${t1.firstAvg}%에서 ${t1.lastAvg}%로 ${t1.change}%포인트 높아졌고, ${t2.domain} 영역도 ${t2.change}%포인트 높아졌습니다.`;
+    para3 = `${_dl(t1.domain)} 영역의 정반응률은 ${_rg(t1)}, ${_dl(t2.domain)} 영역은 ${_rg(t2)} 높아졌습니다.`;
   } else if (topDomains.length === 1) {
     const t1 = topDomains[0];
-    para3 = t1.change >= 20
-      ? `${t1.domain} 영역의 정반응률은 ${t1.firstAvg}%에서 ${t1.lastAvg}%로 ${t1.change}%포인트 높아져, ${fn}의 강점 영역으로 보입니다.`
-      : `${t1.domain} 영역의 정반응률은 시작 때보다 ${t1.change}%포인트 높아졌습니다.`;
+    para3 = `${_dl(t1.domain)} 영역의 정반응률은 ${_rg(t1)} 높아졌습니다.`;
   }
+  // ★ [종결 7차] 원장님 결정 — 숙달 개수는 핵심 요약·영역별 막대에만. 종합 평가에서는 영역별 숙달 수·'다만…' 문장을 뺀다
+  // ★ [종결 8차] 개수 없이 '어느 영역에서 숙달했고, 어느 영역은 더 연습했는지'만 — 숙달한 영역이 빠져 보였다(서준 사회성·은하 학습능력)
+  const _nm = (arr) => { const n = arr.map(r => _dl(r.domain)); return n.length > 3 ? n.slice(0, 3).join("·") + " 등의" : n.join("·"); };
+  const _mRows = cmp.rows.filter(r => (r.mastered || 0) > 0);
+  const _oRows = cmp.rows.filter(r => (r.ongoing || 0) > 0);
+  const _oPure = _oRows.filter(r => !((r.mastered || 0) > 0)), _oMix = _oRows.filter(r => (r.mastered || 0) > 0);
+  const _oTxt = (() => {
+    if (_oRows.length === 0) return "";
+    const a = _oPure.length ? `${_nm(_oPure)} 영역` : "", b = _oMix.length ? `${_nm(_oMix)} 영역의 ${_oMix.some(r => (r.paused || 0) > 0) ? "일부" : "나머지"} 목표` : "";   // 중단 목표가 같이 있으면 '나머지'가 틀린다(하린 맨드)
+    return a && b ? `${a}과 ${b}는` : a ? `${a}은` : `${b}는`;
+  })();
+  let _eval = "";
+  if (totalTasks > 0 && totalMastered === totalTasks) _eval = `진행한 목표를 모두 숙달하였습니다.`;
+  else if (_mRows.length > 0) _eval = `${_nm(_mRows)} 영역에서${_mRows.every(r => r.mastered === r.total) ? "는 목표를 모두" : " 목표를"} 숙달하였으며${_oTxt ? `, ${_oTxt} 종결 때까지 연습을 이어 갔습니다` : ""}.`;
+  else if (totalTasks > 0) _eval = `종결 시점까지 숙달한 목표는 없었으나, 진행한 목표를 꾸준히 연습하였습니다.`;
+  // ★ [종결 9차] 80%에 닿았는데 '진행 중'이면 헷갈린다 — 짧게 한 문장
+  const _near80 = _oPure.filter(r => r.lastAvg !== null && r.lastAvg >= 80);
+  if (_eval && _near80.length > 0) {
+    if (_oPure.length === 1 && _oMix.length === 0) _eval = _eval.replace(`${_oTxt} 종결 때까지 연습을 이어 갔습니다`, `${_oTxt} 마지막 측정에서 80%에 이르렀으나 숙달 기준(2회 연속 80% 이상)에는 아직 닿지 않아 종결 때까지 연습을 이어 갔습니다`);
+    else _eval += ` 이 가운데 ${_nm(_near80)} 영역은 마지막 측정에서 80%에 이르렀으나 숙달 기준(2회 연속 80% 이상)에는 아직 닿지 않았습니다.`;
+  }
+  para3 = [para3, _eval, _oxNote].filter(Boolean).join(" ");
   let para4 = "";
   if (totalPaused > 0) {
-    para4 = `${totalPaused}개 목표는 잠시 중단하였습니다. 진전이 없어 그만둔 것이 아니라 지금 ${fn}에게 맞는 학습 순서를 고려해 미룬 것으로, 이후 치료에서 적절한 시기에 다시 지도하시기를 권해 드립니다.`;
+    // ★ [종결] 핵심 요약의 중단 사유와 다르게 늘 '학습 순서'라고 했고, '잠시·지금'·부모님께 '지도하시기를'이 어색했다
+    const _pl = (stos || []).filter(x => x && x.status === "중단");
+    const _pt = _pl.length > 0 ? pausedTailText(_pl, true).replace(/^\d+개는 /, "") : "치료 기간 중 중단하였습니다";
+    // ★ [종결 8차] 핵심 요약과 같은 문장이 되풀이되고 어느 영역인지 몰랐다 — 영역 이름으로
+    const _pRows = cmp.rows.filter(r => (r.paused || 0) > 0);
+    const _subj = _pRows.length === 0 ? `${totalPaused}개 목표는`
+      : _pRows.length === 1 ? `${_dl(_pRows[0].domain)} 영역 목표${_pRows[0].paused === _pRows[0].total ? "는" : _pRows[0].paused === 1 ? " 하나는" : " 일부는"}`
+      : `${_nm(_pRows)} 영역의 목표 일부는`;
+    para4 = `${_subj} ${_pt.replace(/하였습니다$/, "하였으며")}, 이후 치료를 받게 되면 그때 다시 다루는 것이 좋겠습니다.`;
   }
 
-  let para5 = `지금까지 익힌 기술은 ${fn}${josa이가(fn)} 새로운 환경에 적응하는 데 바탕이 될 것입니다.`;
+  let para5 = `치료 기간에 ${totalMastered > 0 ? "익힌" : "연습한"} 기술은 ${fn}${josa이가(fn)} 새로운 환경에 적응하는 데 도움이 될 것입니다.`;   // ★ [종결 8차] 다음 칸 끝 '바탕'과 겹침 · ★ [종결] 숙달 0개인데 '익힌 기술'·'지금까지'(진행형)
 
   return [para1, para2, para3, para4, para5].filter(Boolean).join("\n\n");
 }
@@ -3812,29 +3897,32 @@ function buildFinalGrowth(goals, info, stos) {
     const graphNote = "";
     if (rise >= 25 && dip < 10) {
       // ★ [근거 없는 문장 제거] "학습 동기 유지와 능동적 참여의 결과로 해석" — 동기·참여는 기록하지 않는다.
-      timeline = `영역별 평균 정반응률은 처음 ${earlyAvg}%에서 중반 ${midAvg}%, 종결 때 ${lateAvg}%로 올랐습니다. ` +   // ★ [문장 4차]
+      timeline = `평균 정반응률은 처음 ${earlyAvg}%에서 중간 ${midAvg}%, 종결 때 ${lateAvg}%로 올랐습니다. ` +   // ★ [문장 4차]
                  graphNote;
     } else if (rise >= 5 && dip < 10) {
       // ★ [57-16] 기준을 10 → 5로 내린다. 9%p일 때 표지는 "올랐습니다",
       //    종합 평가는 "9%p 향상되어"인데 곡선만 "큰 기복 없이"라고 적어 톤이 어긋났다.
       // ★ [근거 없는 문장 제거] "보호자의 지속적 지원이 기여" — 늘 들어가던 문장
-      timeline = `영역별 평균 정반응률은 처음 ${earlyAvg}%에서 중반 ${midAvg}%, 종결 때 ${lateAvg}%로 회기를 거듭하며 꾸준히 올랐습니다. ` +
+      // ★ [종결] 중간 41% → 종결 38%로 내려갔는데 '꾸준히 올랐습니다'(서준), 후반이 평평한데도 '꾸준히'(도하)
+      timeline = (lateAvg < midAvg
+        ? `평균 정반응률은 처음 ${earlyAvg}%, 중간 ${midAvg}%, 종결 때 ${lateAvg}%였습니다. `
+        : `평균 정반응률은 처음 ${earlyAvg}%에서 중간 ${midAvg}%, 종결 때 ${lateAvg}%로 올랐습니다. `) +
                  graphNote;
     } else if (dip >= 10 && rise > 0) {
       // 중반이 정점, 종결이 그보다 낮음 — 전체로는 올랐지만 "일관된 향상"은 아니다.
-      timeline = `영역별 평균 정반응률은 처음 ${earlyAvg}%에서 중반 ${midAvg}%까지 오른 뒤 종결 때 ${lateAvg}%였습니다. ` +
-                 `종결 때 값은 처음보다 ${rise}%포인트 높으며, 중반 이후에는 새로 시작한 목표가 낮은 값에서 출발하면서 전체 평균이 함께 내려갔을 수 있습니다.`;
+      timeline = `평균 정반응률은 처음 ${earlyAvg}%, 중간 ${midAvg}%, 종결 때 ${lateAvg}%였습니다. ` +
+                 `종결 때 값은 처음보다 높으며, 중반 이후에는 새로 시작한 목표가 낮은 값에서 출발하면서 전체 평균이 함께 내려갔을 수 있습니다.`;
     } else if (rise <= -10) {
-      timeline = `영역별 평균 정반응률은 처음 ${earlyAvg}%, 중반 ${midAvg}%, 종결 때 ${lateAvg}%였습니다. ` +
+      timeline = `평균 정반응률은 처음 ${earlyAvg}%, 중간 ${midAvg}%, 종결 때 ${lateAvg}%였습니다. ` +
                  `종결 시점 평균이 초기보다 낮은 것은 치료 후반에 새로 추가된 목표가 낮은 값에서 시작한 영향일 수 있습니다.`;
     } else if (lateAvg >= 75) {
       // ★ [근거 없는 문장 제거] "학습 환경 적응이 신속히 이루어지고" — 적응 속도는 기록하지 않는다.
-      timeline = `영역별 평균 정반응률은 처음 ${earlyAvg}%에서 종결 때 ${lateAvg}%로, ${fn}${josa은는(fn)} 치료 기간 내내 안정적으로 수행하였습니다. ` +
+      timeline = `평균 정반응률은 처음 ${earlyAvg}%에서 종결 때 ${lateAvg}%로, ${fn}${josa은는(fn)} 치료 기간 내내 안정적으로 수행하였습니다. ` +
                  graphNote;
     } else {
       // ★ [57-14] 기존 문구는 종결 시점 값을 "치료 기간에 평균"이라고 불렀다.
       //    같은 보고서의 막대·비교 종결 열과 같은 값인데 이름만 달라 어긋나 보였다.
-      timeline = `영역별 평균 정반응률은 처음 ${earlyAvg}%, 중반 ${midAvg}%, 종결 때 ${lateAvg}%로 큰 기복 없이 이어졌습니다. ` +
+      timeline = `평균 정반응률은 처음 ${earlyAvg}%, 중간 ${midAvg}%, 종결 때 ${lateAvg}%로 큰 기복 없이 이어졌습니다. ` +
                  graphNote;
     }
     paragraphs.push(timeline.trim().replace(/\(가\)/g, i_ga));
@@ -3855,15 +3943,22 @@ function buildFinalGrowth(goals, info, stos) {
 
     // ★ [보고서 2차] 날짜를 '2026.09'로 · 첫 달과 가장 많이 숙달한 달이 같으면 "같은 달"로 · 근거 없는 "지속적 학습 능력의 형성" 문장 뺌
     const _ym = (m) => { const [y, mm] = String(m).split("-"); return `${y}년 ${Number(mm)}월`; };   // ★ [문장 3차] '2026.09에' → '2026년 9월에'
-    const _pd = [...new Set(masteredByMonth[peakMonth].map(t => t.domain))].slice(0, 2).join(", ");   // ★ [문장 3차] 영역 이름 안의 '·'와 헷갈리지 않게 쉼표
+    const _pdL = [...new Set(masteredByMonth[peakMonth].map(t => t.domain))].slice(0, 2);
+    const _pd = _pdL.length === 2 ? `${_pdL[0]}${josa과와(_pdL[0])} ${_pdL[1]}` : _pdL.join("");   // ★ [종결] '시각 변별·매칭, 청자'처럼 점과 쉼표가 섞였다   // ★ [문장 3차] 영역 이름 안의 '·'와 헷갈리지 않게 쉼표
     let milestone;
     if (peakCount >= 2 && peakMonth === firstMonth) {
-      milestone = `숙달 시기를 보면, 가장 많이 숙달한 달은 ${_ym(firstMonth)}로 ${_pd} 영역에서 목표 ${peakCount}개를 숙달하였습니다.`;   // ★ [문장 3차] 첫 과제가 그 수에 들어가는지 불분명했다
+      milestone = `가장 많이 숙달한 달은 ${_ym(firstMonth)}로, ${_pd} 영역에서 목표 ${peakCount}개를 숙달하였습니다.`;   // ★ [문장 3차] 첫 과제가 그 수에 들어가는지 불분명했다
     } else {
-      milestone = `숙달 시기를 보면, ${_ym(firstMonth)}에 처음으로 목표를 숙달하였습니다.`;
-      if (peakCount >= 2) milestone += ` 가장 많이 숙달한 달은 ${_ym(peakMonth)}로 ${_pd} 영역을 중심으로 목표 ${peakCount}개를 숙달하였습니다.`;
+      milestone = `처음으로 목표를 숙달한 것은 ${_ym(firstMonth)}입니다.`;
+      // ★ [종결] 같은 수로 가장 많은 달이 둘 이상이면 '가장 많이'라고 하지 않는다 · 영역 하나씩이면 '중심으로'가 어색했다
+      const _ties = monthKeys.filter(m => masteredByMonth[m].length === peakCount).length;
+      if (peakCount >= 2 && _ties === 1) milestone += ` 가장 많이 숙달한 달은 ${_ym(peakMonth)}로, ${_pd} 영역에서 목표 ${peakCount}개를 숙달하였습니다.`;
     }
     paragraphs.push(milestone.replace(/\(가\)/g, i_ga));
+  } else if (monthKeys.length === 1) {   // ★ [종결] 숙달한 달이 한 달뿐인 아이는 숙달 시기 문장이 빠져 형식이 달랐다
+    const [y, mm] = String(monthKeys[0]).split("-");
+    const _n1 = masteredByMonth[monthKeys[0]].length;
+    paragraphs.push(_n1 > 1 ? `숙달한 목표 ${_n1}개는 모두 ${y}년 ${Number(mm)}월에 기준에 도달하였습니다.` : `목표 1개를 ${y}년 ${Number(mm)}월에 숙달하였습니다.`);
   }
 
   // ★ [근거 없는 문장 제거] 아래 두 문단은 데이터와 상관없이 모든 아동에게 들어갔다.
@@ -4794,7 +4889,7 @@ function effectiveRecommendations(info, goals, behaviors) {
   if (referralVisibleText(info && info.finalRecommendations)) return info.finalRecommendations;
   const keys = defaultRecommendationKeys(info, goals, behaviors);   // ★ [5차 11번]
   if (keys.length === 0) return "";
-  return buildRecommendations(keys, info, behaviors) || "";   // ★ [28] 도전적 행동 기록을 함께 넘긴다
+  return buildRecommendations(keys, info, behaviors, finalMasteryOf(goals, info && (info.finalEndDate || info.evalEnd))) || "";   // ★ [28] 도전적 행동 기록을 함께 넘긴다
 }
 
 // ★ [57-17] 저장된 문장 안에 지금은 안 쓰는 옛 영역명이 남아 있는지 본다.
@@ -19991,6 +20086,7 @@ cleanedHTML + '\n' +
               return (
                 <PrintSection num={nextSn()} title="성장 추이 (전체 목표 평균)">
                   <div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>
+                    {isFinalMode && <>※ 정반응률: 시도한 횟수 가운데 바르게 해낸 비율<br />※ 숙달: 정한 기준(2회 연속 80% 이상)에 도달해 목표를 이룬 상태<br /></>}{/* ★ 원장님 결정(종결 7번): 중간보고서처럼 용어 풀이 한 줄 */}
                     ※ 그날 측정하지 않은 목표는 가장 최근 값을 썼고, 날짜 표시는 일부만 적었습니다.   {/* ★ [문장 3차] "진행 중인 전체 목표의 평균"은 그래프 밑 설명과 겹쳐 뺌 · '라벨' → 날짜 표시 */}
                     {/* ★ [결정 8] '+새 목표' 설명 줄은 그래프 밑 ▲ 설명 줄로 옮겼다 */}
                   </div>
@@ -20014,7 +20110,7 @@ cleanedHTML + '\n' +
                   <div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>
                     ※ 종결 시점에 각 영역에서 숙달한 목표 수와 진행 상황을 한눈에 보여 줍니다.
                   </div>
-                  <DomainCompletionSection goals={goals} skipTaskIds={lateStartTaskIds(goals, reportPeriodEnd)} />{/* ★ [5차 2번] */}
+                  <DomainCompletionSection goals={goals} skipTaskIds={lateStartTaskIds(goals, reportPeriodEnd, true)} />{/* ★ [5차 2번] · 시작 안 한 단계 뺌(요약과 같은 개수) */}
                 </PrintSection>
               )
             ) : (
@@ -20209,7 +20305,8 @@ cleanedHTML + '\n' +
               return (
                 <>
             {/* ★ [종결보고서 흐름 개선] 치료 기간 중 성장과 변화 — 종합 평가 앞으로 (회고 → 평가 → 정리) */}
-            {isFinalMode && info.finalGrowth && info.finalGrowth.trim() && (
+            {/* ★ [종결 10차] 원장님 결정 — '치료 기간 중 성장과 변화' 칸을 뺀다(그래프로 흐름이 보임). 저장된 글은 지우지 않고 인쇄에서만 숨김 */}
+            {false && isFinalMode && info.finalGrowth && info.finalGrowth.trim() && (
               <PrintSection num={nextSn()} title="치료 기간 중 성장과 변화" accent>
                 <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333", whiteSpace: "pre-line" }}>
                   {personalizePast(info.finalGrowth)}
@@ -20351,7 +20448,7 @@ cleanedHTML + '\n' +
               return (
                 <PrintSection num={nextSn()} title="도전적 행동 변화">
                   <div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>
-                    ※ 치료 시작 시점부터 종결까지의 도전적 행동 변화 양상입니다.
+                    ※ 치료를 시작할 때부터 종결할 때까지의 행동 변화입니다.
                   </div>
                   <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333" }}>
                     {personalizePast(behaviorClean).split("\n").map((line, i) => (
@@ -20499,7 +20596,7 @@ cleanedHTML + '\n' +
                     <div style={{ paddingTop: recClean ? 10 : 0, borderTop: recClean ? "0.5pt solid #f0e0e5" : "none" }}>
                       <div style={{ fontSize: 12, fontWeight: 700, color: PKD, marginBottom: 6 }}>■ 다른 기관 이동 시 참고</div>
                       <div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 8 }}>
-                        ※ 유치원·학교·후속 치료 기관 등으로 이동 시 다음 정보가 도움이 됩니다.
+                        ※ 새 기관 선생님께 전해 주시면 좋습니다.
                       </div>
                       <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333" }}>
                         {markedLines(personalize(handoverClean), "h")}
@@ -20639,7 +20736,7 @@ cleanedHTML + '\n' +
                 if (_fsd.size < 3) return <>이 보고서는 {info.name} 아동이 본 센터에서 받은 치료의 종결보고서입니다.</>;
                 return (
                 <>
-                  이 보고서는 {info.name} 아동이 본 센터에서 받은 치료 전 과정을 정리한 종결보고서입니다.{/* ★ [보고서 2차] 아래 상자와 같은 말 반복('중재 철학') 뺌 */}
+                  이 보고서는 {info.name} 아동이 본 센터에서 받은 치료 과정 전체를 정리한 종결보고서입니다.{/* ★ [보고서 2차] 아래 상자와 같은 말 반복('중재 철학') 뺌 */}
                 </>
                 );
               })() : (() => {
@@ -20683,7 +20780,7 @@ cleanedHTML + '\n' +
             const _fsd2 = new Set();
             (stosForReport || []).forEach(s => (s.points || []).forEach(p => { if (p && p.date) _fsd2.add(p.date); }));
             if (_fsd2.size < 3) return <>{`치료 기간 중 기록이 ${_fsd2.size}회기여서, 이 보고서는 기록된 회기를 바탕으로 진행 상황을 정리하였습니다.`}<br/>검단ABA언어행동연구소</>;
-            return <>{`이 보고서의 기록 분석은 ${childName}${josa이가(childName)} 치료 기간에 보인 강점과 진행 양상을 담고 있어, 다음 단계의 지원에 활용할 수 있습니다.`}<br/>검단ABA언어행동연구소</>;   // ★ [문장 3차] 위 회색 줄과 '치료 전 과정'이 겹쳤다
+            return <>{`이 보고서에는 ${childName}${josa이가(childName)} 치료 기간에 보인 강점과 변화 과정이 담겨 있어, 다음 단계의 지원에 활용하실 수 있습니다.`}<br/>검단ABA언어행동연구소</>;   // ★ [문장 3차] 위 회색 줄과 '치료 전 과정'이 겹쳤다
           })() : (() => {
             const childName = info.fn || childCallName((info.name)) || "아동";
             return `${childName}의 본 보고 기간 동안 확인된 진행 양상을 토대로, 다음 단계의 중재를 진행합니다.`;
@@ -24407,6 +24504,19 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
   return r;
 }
 
+// ★ 원장님 결정(종결 6번): 서로 안 맞는 칩을 같이 고르면 편집 화면에만 주황 안내(인쇄에는 안 나감)
+function ChipWarn({ msgs }) {
+  const L = (msgs || []).filter(Boolean);
+  if (L.length === 0) return null;
+  return (
+    <div className="no-print" style={{ margin: "4px 0 6px" }}>
+      {L.map((m, i) => (
+        <div key={i} style={{ background: "#fff4e5", border: "1px solid #f0b46a", color: "#a35a00", borderRadius: 6, padding: "5px 9px", fontSize: 10.5, lineHeight: 1.6, marginTop: i ? 4 : 0 }}>⚠ {m}</div>
+      ))}
+    </div>
+  );
+}
+
 function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], onMemoPicks = null, lateNotes = null, iepGoalCount = 0, childId = null, currentUser, info, goals, currentAvgs, balanceBarRows = [], reportSectionsStamp = "", baselineAvgs, domainLevelOverrides, getTimeline, stosForReport, goalsForReport, firstDataDate, lastDataDate, reportPeriodStart, reportPeriodEnd, awaitingNewData, askConfirm, reportFields, reportSelStrats, reportSelStratsCustom, reportSelPrein, reportSelSrein, reportReinfSchedule, reportReinfType, reportPromptStart, reportPromptNow, reportNextPlans, reportBehaviors, reportSections, dailyMemos, setReportField, setReportPatch, setInfo, archiveList, cutoffDisabled, setCutoffDisabled, reportMode, setReportMode, onArchiveSave, onArchiveDelete, onArchiveView, onPrev, onPreview, onPrint }) {
   const [showReportHelp, setShowReportHelp] = useState(false); // ★ 인쇄 안내 박스 접기 (기본 접힘)
   const [showLeftOutHelp, setShowLeftOutHelp] = useState(false); // ★ [4차 1 보라 알림] '자세히' 펼침 (기본 접힘)
@@ -24461,8 +24571,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
     // ★ [65 종결 인쇄 확인] 종결은 인쇄할 때 아무것도 묻지 않았다 — '종합 평가'·'성장과 변화'의 지문이 비었거나 다르면 확인한다.
     if (isFinalMode) {
       const _s1 = stampState(info.finalSummary, info.finalSummaryStamp, currentTextStamp);
-      const _s2 = stampState(info.finalGrowth, info.finalGrowthStamp, currentTextStamp);
-      return [_s1, _s2].some(x => x === "stale" || x === "unknown");
+      return [_s1].some(x => x === "stale" || x === "unknown");   // ★ [종결 10차] 성장과 변화 칸을 빼서 종합 평가만 확인
     }
     const hasText = Object.values(reportSections || {}).some(v => String(v || "").trim());
     if (!hasText) return false;
@@ -24473,9 +24582,9 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
     if (!midSectionsStale) { proceed(); return; }
     if (isFinalMode) {
       askConfirm(
-        "'종합 평가' 또는 '치료 기간 중 성장과 변화' 문장이 예전 데이터로 만들어졌거나, 언제 만들었는지 확인할 수 없습니다.\n" +
+        "'종합 평가' 문장이 예전 데이터로 만들어졌거나, 언제 만들었는지 확인할 수 없습니다.\n" +
         "표지 숫자와 본문 숫자가 다를 수 있습니다.\n\n" +
-        "해당 칸의 [✨ 자동 생성]을 먼저 누르시는 것을 권합니다.\n" +
+        "종합 평가 칸의 [✨ 자동 생성]을 먼저 누르시는 것을 권합니다.\n" +
         "이대로 진행하시겠습니까?",
         proceed
       );
@@ -25058,7 +25167,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
             <div style={{ fontSize: 11, color: "#666", lineHeight: 1.7, padding: "8px 12px", background: "#f5f7f0", borderLeft: "3px solid #5a8c1f", borderRadius: 4, marginBottom: 12 }}>
               ※ 종결 시점에 각 영역에서 습득 완료한 과제 수와 진행 상황을 한눈에 보여 줍니다.{/* ★ [4차 T7] ★ [4차 검토] 띄어쓰기 */}
             </div>
-            <DomainCompletionSection goals={goals} skipTaskIds={lateStartTaskIds(goals, reportPeriodEnd)} />{/* ★ [5차 2번] */}
+            <DomainCompletionSection goals={goals} skipTaskIds={lateStartTaskIds(goals, reportPeriodEnd, true)} />{/* ★ [5차 2번] */}
           </div>
         )
       ) : (
@@ -25371,7 +25480,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
                 const run = () => {
                   const arr = Array.from(selectedSetEnd);
                   if (arr.length === 0) return;
-                  const para = buildEndReason(arr, info);
+                  const para = buildEndReason(arr, info, finalMasteryOf(goals, reportPeriodEnd));   // ★ [종결 1번] 숙달 비율
                   const marker = `\n\n<!--SELECTED:${arr.join("|")}-->`;
                   setInfo(prev => ({ ...prev, finalEndReason: para + marker }));
                 };
@@ -25438,6 +25547,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
                       {selectedSetEnd.size > 0 ? `선택: ${selectedSetEnd.size}개 — [✨ 자동 생성] 누르면 단락 작성됩니다` : "키워드를 먼저 선택하세요"}
                     </span>
                   </div>
+                  <ChipWarn msgs={[selectedSetEnd.has("IEP 목표 달성") && finalMasteryOf(goals, reportPeriodEnd).done === 0 ? "숙달한 목표가 아직 없는데 'IEP 목표 달성'을 골랐어요. 종결 사유를 다시 확인해 주세요." : ""]} />
                   <AutoTextarea
                     value={visibleTextEnd}
                     onChange={e => {
@@ -25526,8 +25636,8 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
         </div>
       )}
 
-      {/* ★ [종결보고서 전용] 치료 기간 중 성장과 변화 — 자동 생성 + 사용자 수정 */}
-      {isFinalMode && (
+      {/* ★ [종결보고서 전용] 치료 기간 중 성장과 변화 — ★ [종결 10차] 원장님 결정으로 뺌(편집 칸도 숨김) */}
+      {false && isFinalMode && (
         <div style={{ ...CS, marginBottom: 12 }}>
           <div style={{ display: "flex", alignItems: "center", marginBottom: 12 }}>
             <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: "#3d6014", flex: 1 }}>
@@ -25699,6 +25809,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
                     {selectedSet.size > 0 ? `선택: ${selectedSet.size}개 — [✨ 자동 생성] 누르면 변화 양상이 작성됩니다` : "특별한 도전적 행동이 없으면 비워두셔도 됩니다"}
                   </span>
                 </div>
+                <ChipWarn msgs={[selectedSet.has("특이 문제행동 없음") && selectedSet.size > 1 ? `'특이 문제행동 없음'과 ${[...selectedSet].filter(x => x !== "특이 문제행동 없음").map(x => `'${x}'`).join(", ")}${josa은는([...selectedSet].filter(x => x !== "특이 문제행동 없음").slice(-1)[0])} 서로 맞지 않아요. 하나만 골라 주세요.` : ""]} />
                 <AutoTextarea
                   value={visibleText}
                   onChange={e => {
@@ -25760,7 +25871,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
               const run = () => {
                 const arr = Array.from(selectedSet);
                 if (arr.length === 0) return;
-                const para = buildHomeMaintenance(arr, info, reportBehaviors);   // ★ [3차 다] 도전적 행동 기록 함께
+                const para = buildHomeMaintenance(arr, info, reportBehaviors, finalMasteryOf(goals, reportPeriodEnd));   // ★ [3차 다] · 숙달 0개면 연습한 기술
                 const marker = `\n\n<!--SELECTED:${arr.join("|")}-->`;
                 setInfo(prev => ({ ...prev, finalHomeMaintenance: para + marker }));
               };
@@ -25827,6 +25938,10 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
                     {selectedSet.size > 0 ? `선택: ${selectedSet.size}개 — [✨ 자동 생성] 누르면 가정 유지방안이 작성됩니다` : "키워드를 먼저 선택하세요"}
                   </span>
                 </div>
+                <ChipWarn msgs={(() => { const _noBeh = referralKeywordsOf(info.finalBehaviorChange).includes("특이 문제행동 없음"); const _rec = referralKeywordsOf(info.finalRecommendations); return [
+                    _noBeh && (selectedSet.has("도전 행동 발생 시 무관심 후 대안 행동 강화") || selectedSet.has("퇴행 시 즉시 ABA 치료 재개 검토")) ? "위 '도전적 행동 변화'에서 '특이 문제행동 없음'을 골랐는데, 여기에는 문제 행동 대처 방법이 들어가요. 맞는지 확인해 주세요." : "",
+                    selectedSet.has("퇴행 시 즉시 ABA 치료 재개 검토") && _rec.includes("필요 시 BCBA 컨설팅 재개") ? "'퇴행 시 즉시 ABA 치료 재개 검토'는 아래 권고사항의 '필요 시 BCBA 컨설팅 재개'와 같은 내용이에요. 한쪽만 고르시는 편이 좋아요." : "",
+                    selectedSet.has("또래 상호작용 기회 정기 마련") && _rec.includes("또래 상호작용 기회 확대 권고") ? "'또래 상호작용 기회 정기 마련'은 아래 권고사항의 '또래 상호작용 기회 확대 권고'와 같은 내용이에요. 한쪽만 고르시는 편이 좋아요." : ""]; })()} />
                 <AutoTextarea
                   value={visibleText}
                   onChange={e => {
@@ -26014,7 +26129,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
               const run = () => {
                 const arr = Array.from(selectedSet);
                 if (arr.length === 0) return;
-                const para = buildRecommendations(arr, info, reportBehaviors);   // ★ [28] 도전적 행동 기록 함께
+                const para = buildRecommendations(arr, info, reportBehaviors, finalMasteryOf(goals, reportPeriodEnd));   // ★ [28] · [종결 4번]
                 const marker = `\n\n<!--SELECTED:${arr.join("|")}-->`;
                 setInfo(prev => ({ ...prev, finalRecommendations: para + marker }));
               };
@@ -26036,7 +26151,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
             const isEmpty = !visibleText;
             const loadDefaults = () => {
               if (autoKeys.length === 0) return;
-              const para = buildRecommendations(autoKeys, info, reportBehaviors);   // ★ [28] 도전적 행동 기록 함께
+              const para = buildRecommendations(autoKeys, info, reportBehaviors, finalMasteryOf(goals, reportPeriodEnd));   // ★ [28] · [종결 4번]
               if (!para) return;
               setInfo(prev => ({ ...prev, finalRecommendations: para + `\n\n<!--SELECTED:${autoKeys.join("|")}-->` }));
             };
@@ -26112,6 +26227,10 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
                     {selectedSet.size > 0 ? `선택: ${selectedSet.size}개 — [✨ 자동 생성] 누르면 권고사항이 작성됩니다` : "키워드를 먼저 선택하세요"}
                   </span>
                 </div>
+                <ChipWarn msgs={[referralKeywordsOf(info.finalBehaviorChange).includes("특이 문제행동 없음") && selectedSet.has("필요 시 BCBA 컨설팅 재개") ? "위 '도전적 행동 변화'에서 '특이 문제행동 없음'을 골랐는데, 여기에는 문제 행동이 다시 늘 때의 안내가 들어가요. 맞는지 확인해 주세요." : "",
+                  // ★ [종결 10차] 권고를 먼저 만들고 가정 칸을 나중에 쓰면 '가정 내 행동지원 지속' 문장이 가정 칸과 겹친다
+                  selectedSet.has("가정 내 행동지원 지속") && String(info.finalHomeMaintenance || "").replace(/<!--(?:SELECTED|MYNOTE|AUTOBASE):[\s\S]*?-->/g, "").trim() && String(info.finalRecommendations || "").includes("센터에서 배운 행동을 가정에서 칭찬하고")
+                    ? "권고사항을 쓴 뒤에 '가정에서의 유지 방안'을 쓰셔서, '가정 내 행동지원 지속' 문장이 가정 칸 내용과 겹칩니다. 권고사항의 ✨ 자동 생성을 한 번 더 눌러 주세요." : ""]} />
                 <AutoTextarea
                   value={visibleText}
                   onChange={e => {
@@ -28390,7 +28509,7 @@ function GrowthLineChart({ goals, dates, getTimeline, memoDots = null, picks = n
     {/* ★ [2차 5번] 위 설명(진행 중인 전체 목표의 평균)과 같은 말로 맞춤 */}
     {showNotes && (
       <div style={{ marginTop: 4, fontSize: 11, color: "#666", lineHeight: 1.7 }}>
-        ※ 이 그래프는 날짜별 전체 목표 평균이라, 위 영역별 막대나 핵심 요약의 수치와 다를 수 있습니다.
+        ※ 이 그래프는 날짜별 전체 목표 평균이라, 영역별 막대나 핵심 요약의 수치와 다를 수 있습니다.
         {newGoalDates.length > 0 && <><br/>▲ 새 목표·단계를 시작한 날 (평균이 잠시 내려갈 수 있습니다)</>}
       </div>
     )}
@@ -29025,8 +29144,8 @@ function DomainCompletionSection({ goals, skipTaskIds = null }) {   // ★ [5차
         color: "#3d6014"
       }}>
         <div style={{ fontWeight: 600, marginBottom: 4 }}>
-          📊 전체 종결 시점 — {domains.length}개 영역, 총 {totalAll}개 목표 중 <span style={{ color: "#3a6014", fontSize: 13 }}>{masteredAll}개 숙달</span>
-          {pausedAll > 0 && <span style={{ color: "#a87108", marginLeft: 6 }}>· {pausedAll}개 중단</span>}
+          📊 전체 종결 시점 — {domains.length}개 영역, {masteredAll === 0 ? <>총 {totalAll}개 목표 · 숙달한 목표 없음</> : masteredAll === totalAll ? <>총 {totalAll}개 목표 <span style={{ color: "#3a6014", fontSize: 13 }}>모두 숙달</span></> : <>총 {totalAll}개 목표 중 <span style={{ color: "#3a6014", fontSize: 13 }}>{masteredAll}개 숙달</span></>}
+          {pausedAll > 0 && <span style={{ color: "#a87108", marginLeft: 6 }}> · {pausedAll}개 중단</span>}
           {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 6 }}>· {upcomingAll}개 진행 예정</span>}
         </div>
         <div style={{ fontSize: 10, color: "#5a8c1f" }}>
