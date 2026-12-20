@@ -1790,9 +1790,10 @@ function _pausedTail(pausedList) {
   // ★ [문장 4차] 사유를 문장에 녹인다 — "'발성 준비 부족' 사유로"가 서류처럼 읽혔다.
   //    '○○ 부족' → "○○가 더 필요하여", 그 밖의 사유는 끝에 (사유: ○○)
   const arr = pausedList || [];
-  const rs = [...new Set(arr.map(s => plainPauseReason(String((s && s.pauseReason) || "").trim()).replace(/^아동\s+/, "")).filter(Boolean))];   // '아동 컨디션 변화' → '컨디션 변화'
+  const rs = [...new Set(arr.map(s => plainPauseReason(String((s && s.pauseReason) || "").trim()).replace(/^아동\s+/, "").replace(/\s+,\s*/g, ", ")).filter(Boolean))];   // ★ [실제 아동 검토] "일반화 어려움 , 우선순위 조정" 띄어쓰기   // '아동 컨디션 변화' → '컨디션 변화'
   if (arr.length > 0 && rs.length === 1) {
-    const r = rs[0];
+    let r = rs[0];
+    { const _pp = r.split(/\s*,\s*/).filter(Boolean); if (_pp.length === 2) r = `${_pp[0]}${josa과와(_pp[0])} ${_pp[1]}`; }   // ★ [실제 아동 검토] "일반화 어려움, 우선순위 조정으로" → "…어려움과 우선순위 조정으로"
     const _ef = r.match(/^(.+?의 효과)\s*저하$/);   // "좋아하는 보상의 효과 저하로" → "좋아하는 보상의 효과가 떨어져"
     if (_ef) return `${arr.length}개는 ${_ef[1]}가 떨어져 잠시 중단하였습니다`;
     const m = r.match(/^(.+?)\s*부족$/);
@@ -1804,6 +1805,13 @@ function _pausedTail(pausedList) {
 
 function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 10번] 종결이면 '아직 시작하지 않은'
   if (!stosForReport || stosForReport.length === 0) return "";
+  // ★ [실제 아동 검토] 이미 시작한 목표 안의 '아직 시작 안 한 다음 단계'는 막대·완료 현황에서 빼고 세는데(원장님 결정)
+  //    요약만 넣어 세서 71↔61(성윤준), 18↔16(이태경)처럼 숫자가 달랐다 — 같은 단계를 빼고 센다
+  {
+    const _sg = new Set(stosForReport.filter(s => (s.points || []).length > 0).map(s => goalKeyOf(s)));
+    const _f = stosForReport.filter(s => !(s.status === "진행중" && (s.points || []).length === 0 && _sg.has(goalKeyOf(s))));
+    if (_f.length > 0) stosForReport = _f;
+  }
   const fn = childCallName((info?.name || "")) || "아동";
   const active = stosForReport.filter(s => s.status !== "중단");
   // ★ [57-9] 개수는 중단까지 포함한 전체를 쓴다.
@@ -1826,9 +1834,9 @@ function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 1
   const notStartedCnt = stosForReport.filter(s => s.status === "진행중" && !_startedGoals.has(goalKeyOf(s))).length;
   const startedCnt = total - notStartedCnt;
   const ranText = notStartedCnt > 0 && startedCnt > 0
-    ? `${startedCnt}개 단기 목표(STO)를 진행했습니다(이 밖에 ${finalMode ? `${notStartedCnt}개는 아직 시작하지 않았습니다` : `${notStartedCnt}개는 다음 기간 시작 예정`})`   // ★ [2차 10번] · ★ [9차 3번] 설명 고침: 세는 것은 단계 수이고, 앞 "N개 단기 목표(STO)"와 같은 것이라 종결은 'STO'로 부른다(8차 5번 — 7차의 '과제' 설명은 지금 동작과 맞지 않아 고침)
+    ? `${startedCnt}개 단기 목표를 진행했습니다(이 밖에 ${finalMode ? `${notStartedCnt}개는 아직 시작하지 않았습니다` : `${notStartedCnt}개는 다음 기간 시작 예정`})`   // ★ [2차 10번] · ★ [9차 3번] 설명 고침: 세는 것은 단계 수이고, 앞 "N개 단기 목표(STO)"와 같은 것이라 종결은 'STO'로 부른다(8차 5번 — 7차의 '과제' 설명은 지금 동작과 맞지 않아 고침)
     // ★ [8차 5번] 종결: 앞 "N개 단기 목표(STO)"와 같은 것을 센 수라 같은 이름(STO)으로 부른다 — 7차 "…은 아직 시작하지 않은 과제"는 다른 것을 센 것처럼 읽혔다. 중간 "(이 밖에 M개는 다음 기간 시작 예정)"은 이름 없이 앞 STO를 받아 그대로.
-    : `${total}개 단기 목표(STO)를 진행했습니다`;
+    : `${total}개 단기 목표를 진행했습니다`;
   const done = active.filter(s => s.status === "완료").length;
   // ★ [57-7] 표지 요약도 buildGoalSeries 기준으로 맞춘다.
   //    기존엔 STO 단위로 !s.isOX만 봐서, 한 목표 안에 L1=O·X / L2=%가 섞여 있으면
@@ -1869,7 +1877,7 @@ function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 1
   //    후자에 "모든 목표가 O·X 방식"이라고 적으면 사실과 다르다.
   const allOX = active.length > 0 && active.every(s => s.isOX);
   const noRateReason = tooFewSessions
-    ? `정반응률 기록이 아직 ${COMPARE_EDGE_N}회기 미만이라 정반응률 평균은 산출하지 않습니다.`
+    ? `아직 기록이 ${COMPARE_EDGE_N}회기가 되지 않아 평균 정반응률(바르게 해낸 비율)은 내지 않았습니다.`
     : allOX
     ? "모든 목표가 회기당 1회 기록(O·X) 방식이라 정반응률 평균은 산출하지 않습니다."
     : "목표별 측정 방식이 회기당 1회 기록(O·X)과 정반응률로 섞여 있어 정반응률 평균은 산출하지 않습니다.";
@@ -2597,7 +2605,11 @@ function interimStageGrowthList(stos) {
       // ★ [중간 5차 원장님 결정 1] 출발 값도 처음 3회기 평균(막대·표지·소견과 같은 계산) — 예전엔 첫 회기 한 점이라 칸마다 숫자가 달랐다
       const head = v.slice(0, _n);
       const first = Math.round(head.reduce((a, b) => a + b, 0) / head.length);
-      return { key: g.key, name: g.name, fullName: g.fullName, first, last, diff: last - first, domain: g.domain, done: cur ? cur.status === "완료" : false, multiStage: withPts.length > 1, n: v.length };
+      // ★ [실제 아동 검토] 기준에 도달한 목표에 최근 3회기 평균(73%)을 적고 "기준 도달"이라 해 80% 기준과 맞지 않았다(고규리) — 도달한 마지막 두 회기 값으로
+      const _isDone = cur ? cur.status === "완료" : false;
+      const _lastDone = _isDone && v.length >= 2 ? Math.min(v[v.length - 1], v[v.length - 2]) : null;
+      const lastShown = (_lastDone != null && _lastDone >= 80) ? Math.max(last, _lastDone) : last;
+      return { key: g.key, name: g.name, fullName: g.fullName, first, last: lastShown, diff: lastShown - first, domain: g.domain, done: _isDone, multiStage: withPts.length > 1, n: v.length };
     })
     .filter(g => g && g.diff >= 25)
     .sort((a, b) => b.diff - a.diff);
@@ -2663,7 +2675,7 @@ function buildInterimStrengths(domAvgs, stos, info, periodStart) {   // ★ [2�
   if (masteredCount >= 5) {
     strengths.push({
       title: "체계적인 학습 진행",
-      desc: `이번 보고 기간에 총 ${masteredCount}개 단기 목표에서 기준에 도달해, ${fn}${이가(fn)} 단계적으로 학습 내용을 습득하고 있습니다.`
+      desc: `이번 보고 기간에 총 ${masteredCount}개 단기 목표가 기준에 도달해, ${fn}${이가(fn)} 학습 내용을 단계적으로 익혀 가고 있음을 보여 줍니다.`
     });
   } else if (masteredCount >= 2) {
     strengths.push({
@@ -2681,7 +2693,7 @@ function buildInterimStrengths(domAvgs, stos, info, periodStart) {   // ★ [2�
   if (withGrowth.length >= 3) {
     const _ev = withGrowth.slice(1, 3).map(x => x.done
       ? `${qName(x.fullName || x.name)}(${x.multiStage ? "마지막 단계에서 " : ""}처음 ${x.first}%에서 ${x.last}%로 기준 도달)`   // ★ 이미 기준에 도달한 목표에 '최근'만 붙던 것
-      : `${qName(x.fullName || x.name)}(처음 ${x.first}%에서 최근 ${x.last}%)`).join(", ");   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+      : `${qName(x.fullName || x.name)}(${x.multiStage ? "지금 단계: " : ""}처음 ${x.first}%에서 최근 ${x.last}%)`).join(", ");   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
     strengths.push({
       title: "여러 목표의 향상",
       desc: `${_ev} 등 여러 목표의 정반응률이 올랐습니다.`   // ★ [3차 4번] 근거(목표·숫자)를 함께 적는다
@@ -2697,7 +2709,7 @@ function buildInterimStrengths(domAvgs, stos, info, periodStart) {   // ★ [2�
     const ex = withGrowth[1];
     strengths.push({
       title: "구체적 향상 사례",
-      desc: `${qName(ex.fullName || ex.name)}의 정반응률이 ${ex.multiStage ? "지금 단계에서 " : ""}처음 ${ex.first}%에서 최근 ${ex.last}%로 올랐습니다.`   // ★ [13 구어체·11 전체 이름] ★ [3차 4·13번] 한 단계 안의 처음 값·최근 평균이라 '초기·최근'을 밝힘   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+      desc: `${qName(ex.fullName || ex.name)}의 ${ex.multiStage ? "지금 단계 " : ""}정반응률이 처음 ${ex.first}%에서 최근 ${ex.last}%로 올랐습니다.`   // ★ [13 구어체·11 전체 이름] ★ [3차 4·13번] 한 단계 안의 처음 값·최근 평균이라 '초기·최근'을 밝힘   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
     });
   }
 
@@ -2817,8 +2829,8 @@ function buildInterimHighlights(domAvgs, stos, info, dailyMemos) {
       // ★ [중간 5차] 기준에 도달한 목표에 "점점 정확하게 해내고 있습니다"가 붙던 것 — 도달했으면 도달했다고
       desc: (top.done && goalFullyDone(top.key))
         ? `정반응률이 ${top.multiStage ? "마지막 단계에서 " : ""}처음 ${top.first}%에서 ${top.last}%까지 올라 기준에 도달했습니다.`
-        : (top.n || 99) < 6 ? `${top.n}회기 동안 정반응률이 ${top.multiStage ? "지금 단계에서 " : ""}처음 ${top.first}%에서 최근 ${top.last}%로 올랐습니다.`   // ★ 기록이 적으면(기초선 단계) 흐름을 단정하지 않는다
-        : `정반응률이 ${top.multiStage ? "지금 단계에서 " : ""}처음 ${top.first}%에서 최근 ${top.last}%로 올라, ${fn}${josa이가(fn)} 연습을 거듭하며 점점 정확하게 해내고 있습니다.`
+        : (top.n || 99) < 6 ? `${top.n}회기 동안 ${top.multiStage ? "지금 단계의 " : ""}정반응률이 처음 ${top.first}%에서 최근 ${top.last}%로 올랐습니다.`   // ★ 기록이 적으면(기초선 단계) 흐름을 단정하지 않는다
+        : `${top.multiStage ? "지금 단계의 " : ""}정반응률이 처음 ${top.first}%에서 최근 ${top.last}%로 올라, ${fn}${josa이가(fn)} 연습을 거듭하며 점점 정확하게 해내고 있습니다.`
     });
   }
 
@@ -2911,7 +2923,7 @@ function buildInterimHighlights(domAvgs, stos, info, dailyMemos) {
       ? (() => { const cut = nm.slice(0, 30); const sp = cut.lastIndexOf(" "); return (sp >= 15 ? cut.slice(0, sp) : cut).replace(/[\s,.·/]+$/, "") + "…"; })()
       : nm;
     const _stageShown = _shortName(ex.stage);
-    const _stageTxt = ex.stage && ex.stage !== (ex.g.fullName || ex.g.name) ? `${qName(_stageShown)} 단계는` : "이 목표는";   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+    const _stageTxt = "이 목표는";   // ★ [실제 아동 검토] 단계 이름은 '학습 내용' 글(예문 목록)이라 문장에 넣지 않는다 — 원래: ex.stage 이름   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
     highlights.push({
       // ★ [6차 14번] 목표 이름이 80자를 넘으면(송지환 — 100자 가까운 커리큘럼 문장) 제목에서는 앞부분만 줄여 인용한다. 목표 이름 데이터는 그대로.
       // ★ [7차 8번] 30자에서 자르면 낱말·꾸밈말 중간("…선택한…")에서 끊겨 무엇을 하는 목표인지 보이지 않았다.
@@ -12368,13 +12380,6 @@ export default function App() {
     };
     reportGoalsAsOf.forEach(g => {
       const _goalStartedByEnd = !!periodEnd && (g.tasks || []).some(t => { const f = _firstRec(t); return f && f <= periodEnd; });
-      // ★ [전체 검토 4번 · 원장님 결정] 문장 속 목표 이름을 카드 제목(단계 이름)과 맞춘다 — 기간 안에 기록이 있는 마지막 단계(중단 단계는 뒤로)
-      const _stepNm = (() => {
-        const _rec = (g.tasks || []).filter(t => { const f = _firstRec(t); return f && (!periodEnd || f <= periodEnd); });
-        const _act = _rec.filter(t => (t.listGroup || "1") !== "paused");
-        const _t = _act[_act.length - 1] || _rec[_rec.length - 1] || (g.tasks || [])[0];
-        return _t && _t.name ? String(_t.name).trim() : "";
-      })();
       (g.tasks || []).forEach(t => {
         if (_goalStartedByEnd) { const f = _firstRec(t); if (f && f > periodEnd) return; }   // ★ [3차 5번]
         const _lg = t.listGroup || "1";
@@ -12418,7 +12423,7 @@ export default function App() {
           rawDomain: g.domain,
           subDomain: g.subDomain,
           goalId: g.id,      // ★ [48-1] 목표 병합 키 — goalName이 비면 STO명으로 갈라졌다
-          goalName: _stepNm || iepPrintGoalName(itemLabel(g.item)),  // ★ [전체 검토 4번] 카드 제목과 같은 단계 이름 · ★ [보고서 2차] '->'·'(5)'·'— Intraverbal' 정리(IEP와 같게) · 상위 영역목표명 — ★ [80-1] 책 문항 번호는 떼고 넘긴다.
+          goalName: iepPrintGoalName(itemLabel(g.item)),  // ★ [실제 아동 검토] 실제 카드 제목은 목표(문항) 이름이라 되돌림 — 단계 이름(학습 내용)을 쓰면 '*타겟 랜덤으로 진행' 같은 글이 문장에 들어갔다 · ★ [보고서 2차] '->'·'(5)'·'— Intraverbal' 정리(IEP와 같게) · 상위 영역목표명 — ★ [80-1] 책 문항 번호는 떼고 넘긴다.
           //   여기서 만든 stosForReport가 보고서 문장·강점·주요 변화·중단 목록의 목표명이 된다.
           source: g.source || "ELCAR",  // ★ 커리큘럼
           status,
@@ -19205,7 +19210,7 @@ function PrintView({ memoPicks = null, lateNotes = null, info, goals: goalsProp,
 'tbody tr td{page-break-inside:avoid!important;break-inside:avoid!important}\n' +
 'p{page-break-inside:avoid!important;break-inside:avoid!important;orphans:3!important;widows:3!important}\n' +
 '/* 서명란 */\n' +
-'.signature-section{page-break-inside:avoid!important;break-inside:avoid!important;text-align:center!important;min-height:210mm!important;display:flex!important;flex-direction:column!important;justify-content:flex-end!important}\n' +
+'.signature-section{page-break-inside:avoid!important;break-inside:avoid!important;text-align:center!important;margin-top:24pt!important}\n' +   /* ★ [실제 아동 검토] 원장님 결정 — 쪽 아래에 붙이던 것(210mm)을 내용 바로 아래로 */
 '.signature-table{width:75%!important;margin:0 auto!important}\n' +
 '</style></head><body>\n' +
 cleanedHTML + '\n' +
@@ -19584,7 +19589,7 @@ cleanedHTML + '\n' +
               const hasAny = categories.some(c => (obs[c.key] || "").trim() !== "");
               if (!hasAny) {
                 return (
-                  <div style={{ fontSize: 10.5, color: "#888", padding: "16px 14px", textAlign: "center", border: "1px dashed #e0c8d0", borderRadius: 4, background: "#fafafa" }}>
+                  <div className="no-print" style={{ fontSize: 10.5, color: "#888", padding: "16px 14px", textAlign: "center", border: "1px dashed #e0c8d0", borderRadius: 4, background: "#fafafa" }}>{/* ★ [실제 아동 검토] 선생님 안내 문구가 학부모용 인쇄물에 나갔다(고규리) — 화면에만 */}
                     아직 초기 관찰 기록이 입력되지 않았습니다.<br/>
                     <span style={{ fontSize: 9.5, color: "#aaa" }}>[② IEP 설정] 화면 하단의 "초기 관찰 기록" 섹션에서 6개 카테고리에 직접 입력해 주세요.</span>
                   </div>
@@ -19932,7 +19937,8 @@ cleanedHTML + '\n' +
               /* ★ [58-3] 앞 구간 기록이 없는 아동은 분석 기간 행만으로도 표를 띄운다. */
               const pg = priorGapInfo(reportPeriodStart || info.evalStart, firstDataDate, lastDataDate);
               const _covers = analysisCoversShown(firstDataDate, lastDataDate, shownPeriodStart, shownPeriodEnd);   // ★ [5차 5번]
-              return effectiveReferralReason(info) || info.finalEndReason || (pg.hasGap && ((pg.analysisRange && !_covers) || (info.priorProgress || "").trim()));
+              const _vis = (t) => String(t || "").replace(/<!--[\s\S]*?-->/g, "").trim();   // ★ [실제 아동 검토] 칩 표식만 있는 칸 때문에 빈 '치료 개요'가 인쇄됐다(강라희)
+              return _vis(effectiveReferralReason(info)) || _vis(info.finalEndReason) || (pg.hasGap && ((pg.analysisRange && !_covers) || (info.priorProgress || "").trim()));
             })() && (
               <PrintSection num={nextSn()} title="치료 개요" accent>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, lineHeight: 1.7 }}>
@@ -20696,7 +20702,7 @@ cleanedHTML + '\n' +
                       {isSupervisor && <div style={{ fontSize: 9, color: "#888", marginTop: 2, fontWeight: 400 }}>BCBA 1-21-55036</div>}
                     </td>
                     <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "30%", color: "#ddd", height: 48, fontSize: 10 }}>(인)</td>
-                    <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "25%", color: "#666", fontSize: 10 }}>{todayDot}</td>
+                    <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "25%", color: "#666", fontSize: 10 }}>{(() => { const _d = isIepMode ? info.evalEnd : isFinalMode ? (info.finalEndDate || shownPeriodEnd) : shownPeriodEnd; return _d ? dotDate(_d) : todayDot; })()}</td>{/* ★ [실제 아동 검토] 원장님 결정 — 인쇄한 날이 아니라 보고서 날짜(IEP 평가 종료일 · 종결일 · 보고 종료일) */}
                   </tr>
                 ))}
               </tbody>
@@ -20735,7 +20741,7 @@ cleanedHTML + '\n' +
                       {isSupervisor && <div style={{ fontSize: 9, color: "#888", marginTop: 2, fontWeight: 400 }}>BCBA 1-21-55036</div>}
                     </td>
                     <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "30%", color: "#ddd", height: 48, fontSize: 10 }}>(인)</td>
-                    <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "25%", color: "#666", fontSize: 10 }}>{todayDot}</td>
+                    <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "25%", color: "#666", fontSize: 10 }}>{(() => { const _d = isIepMode ? info.evalEnd : isFinalMode ? (info.finalEndDate || shownPeriodEnd) : shownPeriodEnd; return _d ? dotDate(_d) : todayDot; })()}</td>{/* ★ [실제 아동 검토] 원장님 결정 — 인쇄한 날이 아니라 보고서 날짜(IEP 평가 종료일 · 종결일 · 보고 종료일) */}
                   </tr>
                 ))}
               </tbody>
@@ -20792,7 +20798,7 @@ cleanedHTML + '\n' +
             const _fsd2 = new Set();
             (stosForReport || []).forEach(s => (s.points || []).forEach(p => { if (p && p.date) _fsd2.add(p.date); }));
             if (_fsd2.size < 3) return <>{`치료 기간 중 기록이 ${_fsd2.size}회기여서, 이 보고서는 기록된 회기를 바탕으로 진행 상황을 정리하였습니다.`}<br/>검단ABA언어행동연구소</>;
-            return <>{`이 보고서에는 ${childName}${josa이가(childName)} 치료 기간에 보인 강점과 변화 과정이 담겨 있어, 다음 단계의 지원에 활용하실 수 있습니다.`}<br/>검단ABA언어행동연구소</>;   // ★ [문장 3차] 위 회색 줄과 '치료 전 과정'이 겹쳤다
+            return <>{`이 보고서에는 ${childName}${josa이가(childName)} 치료 기간에 목표를 진행해 온 과정과 변화가 담겨 있어, 다음 단계의 지원에 활용하실 수 있습니다.`}<br/>검단ABA언어행동연구소</>;   // ★ [문장 3차] 위 회색 줄과 '치료 전 과정'이 겹쳤다
           })() : (() => {
             const childName = info.fn || childCallName((info.name)) || "아동";
             return `${childName}의 본 보고 기간 동안 확인된 진행 양상을 토대로, 다음 단계의 중재를 진행합니다.`;
@@ -21067,10 +21073,7 @@ cleanedHTML + '\n' +
           }
           /* ★ 서명란 — 페이지 하단에 붙이기 */
           .signature-section {
-            min-height: 210mm !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: flex-end !important;
+            margin-top: 24pt !important;   /* ★ [실제 아동 검토] 원장님 결정 — 내용 바로 아래 */
           }
           .avoid-page-break { 
             page-break-inside: avoid !important; 
@@ -23388,7 +23391,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     return Object.entries(by).map(([k, s0]) => {
       const v = s0.points.map(p => p.value), n = compareEdgeSize(v.length);
       const a = Math.round(v.slice(0, n).reduce((x, y) => x + y, 0) / n), b = Math.round(v.slice(-n).reduce((x, y) => x + y, 0) / n);
-      return { key: k, s: s0, name: String(s0.name || "").trim() || fullTaskName(s0.goalName || ""), a, b, d: b - a, n: v.length };
+      return { key: k, s: s0, name: fullTaskName(s0.goalName || "") || String(s0.name || "").trim(), a, b, d: b - a, n: v.length };   // ★ [실제 아동 검토] 카드 제목(목표 이름)으로 — 단계 이름(학습 내용)은 '100원 / 500원'처럼 무엇인지 알 수 없었다
     }).filter(x => isValidTaskName(x.name));
   })();
   const paused = stos.filter(s => s.status === "중단");
@@ -23564,7 +23567,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       const key = goalKeyOf(s);
       if (!key) return;
       if (!byGoal[key]) byGoal[key] = { name: fullTaskName(s.goalName || s.name), items: [] };   // ★ [11] 문장에는 전체 이름
-      byGoal[key].items.push({ order, status: s.status, nm: fullTaskName(s.name || "") });   // ★ [전체 검토 4번] 단계 이름(카드 제목)
+      byGoal[key].items.push({ order, status: s.status });
     });
     let steps = 0;
     const advanced = [];
@@ -23572,10 +23575,10 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       const sorted = g.items.slice().sort((a, b) => a.order - b.order);
       let n = 0;
       sorted.forEach((it, i) => { if (it.status === "완료" && i < sorted.length - 1) n++; });
-      if (n > 0) { steps += n; advanced.push({ name: g.name, n, allDone: sorted.every(it => it.status === "완료"), stepNames: sorted.map(it => it.nm).filter(Boolean) }); }
+      if (n > 0) { steps += n; advanced.push({ name: g.name, n, allDone: sorted.every(it => it.status === "완료") }); }
     });
     advanced.sort((a, b) => b.n - a.n);
-    return { steps, goals: advanced.length, exemplar: advanced.length > 0 ? advanced[0].name : "주요 목표", exAllDone: advanced.length > 0 && advanced[0].allDone, exSteps: advanced.length > 0 ? advanced[0].stepNames : [] };
+    return { steps, goals: advanced.length, exemplar: advanced.length > 0 ? advanced[0].name : "주요 목표", exAllDone: advanced.length > 0 && advanced[0].allDone };
   })();
 
   const highRate = active.filter(s => {
@@ -23779,13 +23782,13 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     // ★ [2차 13번] 집중 지도 기준을 막대 범례와 같은 60% 미만으로(원장님 결정) — 숫자로 적는 쪽도 같은 경계에서 나눈다
     const named = sorted.filter(d => d.avg >= 60).map(d => `${cleanDomainKey(d.domain)}(${d.avg}%)`);
     const _lowSorted = sorted.filter(d => d.avg < 60).sort((a, b) => a.avg - b.avg || String(a.domain).localeCompare(String(b.domain)));   // ★ 다음 목표 칸과 같은 정렬
-    const lowNames = _lowSorted.map(d => `'${cleanDomainKey(d.domain)}'`);   // ★ 다음 목표 칸과 같은 순서(낮은 영역부터)
+    const lowNames = _lowSorted.map(d => `'${cleanDomainKey(d.domain).replace(/\s*영역$/, "")}'`);   // ★ [실제 아동 검토] 이름 끝 '영역'은 떼고 뒤에 한 번만   // ★ 다음 목표 칸과 같은 순서(낮은 영역부터)
     const parts = [];
     if (named.length > 0) parts.push(`최근 정반응률이 높은 영역은 ${named.join(", ")}입니다.`);   // ★ [전체 검토] '청자 93%입니다'가 어색했다   // ★ [문장 4차]
     if (lowNames.length > 0) {
       // ★ [2차 13번] 기준을 60%로 올리며 '인지 및 언어 영역'처럼 이름이 '영역'으로 끝나는 영역이 들어와 "영역' 영역은"이 생겼다 — 다음 목표 문장(1차 15-④)과 같이 덧붙이지 않는다
       const _lowLast = cleanDomainKey(_lowSorted[_lowSorted.length - 1].domain);
-      parts.push(`${lowNames.join(", ")}${/영역$/.test(_lowLast) ? josa은는(_lowLast) : " 영역은"} 아직 정반응률이 낮아 집중 지도가 필요합니다.`);   // ★ [문장 4차]   // ★ [보고서 2차] '영역은 … 영역입니다' 
+      parts.push(`${lowNames.join(", ")}${" 영역은"} 아직 정반응률이 낮아 집중 지도가 필요합니다.`);   // ★ [문장 4차]   // ★ [보고서 2차] '영역은 … 영역입니다' 
     }
     if (parts.length > 0) sec1Parts.push(parts.join(" "));
   }
@@ -23972,19 +23975,12 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     //    실제 '리스트 상향'은 한 목표 안에서 다음 단계로 넘어간 경우다.
     //    준거를 달성했는데 뒤에 이어지는 단계가 없으면 그 목표가 끝난 것이지 상향이 아니다.
     // ★ [29 내부 용어] "리스트를 상향" → "다음 단계로 올라갔습니다"
-    // ★ [전체 검토 4번] 목표 이름이 단계 이름(카드 제목)이 되면서 '무엇이' 올라갔는지 앞 단계 이름을 함께 적는다
-    const _exS = listAdvance.exSteps || [];
-    const _qL = (arr) => arr.map(x => qName(x)).join(", ");
-    const _allDoneTxt = _exS.length >= 2 && _exS.length <= 3
-      ? `${_qL(_exS.slice(0, -1))}에 이어 ${qName(_exS[_exS.length - 1])}까지 이번 기간에`
-      : _exS.length > 3 ? `${qName(_exS[0])}부터 ${qName(_exS[_exS.length - 1])}까지 이번 기간에` : `${qName(listAdvance.exemplar)}까지 이번 기간에`;
-    const _cur = listAdvance.exemplar, _prevIdx = _exS.lastIndexOf(_cur) - 1, _prev = _prevIdx >= 0 ? _exS[_prevIdx] : "";
     sec1Parts.splice(_advAt, 0, listAdvance.goals === 1
-      ? (listAdvance.exAllDone ? `${_allDoneTxt} ${(["", "한", "두", "세", "네", "다섯", "여섯"][listAdvance.steps + 1] || (listAdvance.steps + 1))} 단계를 모두 마쳤습니다.`
-        : listAdvance.steps === 1 ? `${_prev ? `${qName(_prev)}${josa을를(_prev)} 마치고 ` : ""}다음 단계인 ${qName(_cur)}${josa으로(_cur)} 올라갔습니다.` : `${_exS.length > 1 ? `${qName(_exS[0])}부터 ` : ""}${qName(_cur)}까지 이번 기간에 ${(["", "한", "두", "세", "네", "다섯"][listAdvance.steps] || listAdvance.steps)} 단계 올라갔습니다.`)
+      ? (listAdvance.exAllDone ? `${qName(listAdvance.exemplar)} 목표는 이번 기간에 ${(["", "한", "두", "세", "네", "다섯", "여섯"][listAdvance.steps + 1] || (listAdvance.steps + 1))} 단계를 모두 마쳤습니다.`   // ★ [실제 아동 검토] 단계 이름(학습 내용)으로 바꿨던 것을 되돌림
+        : listAdvance.steps === 1 ? `${qName(listAdvance.exemplar)} 목표가 다음 단계로 올라갔습니다.` : `${qName(listAdvance.exemplar)} 목표는 이번 기간에 ${(["", "한", "두", "세", "네", "다섯"][listAdvance.steps] || listAdvance.steps)} 단계 올라갔습니다.`)
       : listAdvance.steps <= listAdvance.goals
         ? `${qName(listAdvance.exemplar)} 등 ${listAdvance.goals}개 목표가 다음 단계로 올라갔습니다.`   // ★ [문장 4차]
-        : `${qName(listAdvance.exemplar)} 등 ${listAdvance.goals}개 목표가 모두 ${listAdvance.steps}번 다음 단계로 올라갔습니다.`);   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+        : `${qName(listAdvance.exemplar)} 등 ${listAdvance.goals}개 목표에서 모두 ${listAdvance.steps}번 다음 단계로 넘어갔습니다.`);   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
   } else if (lastAvg > 0) {
     if (lastAvg >= 80) {
       sec1Parts.push(`진행 중인 ${prog.length}개 목표에서 평균 ${lastAvg}%의 정반응률을 보이고 있습니다.`);
@@ -24327,10 +24323,10 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     .filter(d => active.some(s0 => cleanDomainKey(s0.domain) === cleanDomainKey(d.domain)))   // ★ [문장 3차] 모두 중단된 영역은 빼기
     .sort((a, b) => a.avg - b.avg || String(a.domain).localeCompare(String(b.domain)));   // ★ 종합 현황의 '집중 지도가 필요' 영역과 같게(3개로 자르면 하나가 빠졌다)
   if (lowDomains.length > 0) {
-    const txt = lowDomains.map(d => `'${cleanDomainKey(d.domain)}'`).join(", ");
+    const txt = lowDomains.map(d => `'${cleanDomainKey(d.domain).replace(/\s*영역$/, "")}'`).join(", ");   // ★ [실제 아동 검토] "'인지 및 언어 영역', '학습능력' 영역" — 이름 끝 '영역'은 떼고 한 번만
     // ★ [15-④ 영역 영역] 이름이 이미 '영역'으로 끝나면 "영역"을 덧붙이지 않는다
     const _lastNm = cleanDomainKey(lowDomains[lowDomains.length - 1].domain);
-    const _tail = /영역$/.test(_lastNm) ? josa을를(_lastNm) : " 영역을";
+    const _tail = " 영역을";
     const _allLow = lowDomains.length >= 2 && new Set(active.map(s0 => cleanDomainKey(s0.domain))).size === lowDomains.length;
     sentences.push(_allLow
       ? `다음 보고 기간에도 ${txt} 영역을 집중 지도하겠습니다.`   // ★ 영역이 모두 낮으면 '어느 영역을 집중'이 정보가 없다
@@ -24394,7 +24390,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const _sv = (g.series || []).slice(-run); const _k = Math.min(3, Math.floor(_sv.length / 2)) || 1;
     const _down = _sv.slice(-_k).reduce((x, y) => x + y, 0) / _k < _sv.slice(0, _k).reduce((x, y) => x + y, 0) / _k;   // ★ 오히려 내려간 목표에 '오른 폭도 작아'가 붙었다(도하 '수 세기' 53→47)
     const _why = _down ? "오히려 조금 내려가" : "오른 폭도 작아";
-    return { all: _all, down: _down, size: run, nm, end: _all ? `${qName(nm)}${josa은는(nm)} 이번 기간 내내 기준에 도달하지 못했고 ${_why}` : `${qName(nm)}${josa은는(nm)} 최근 ${run}회기 연속으로 기준에 도달하지 못해`, mid: _all ? `${qName(nm)}${josa은는(nm)} 이번 기간 내내 기준에 도달하지 못하고 ${_down ? "오히려 조금 내려갔으며" : "오른 폭도 작았으며"}` : `${qName(nm)}${josa은는(nm)} 최근 ${run}회기 연속으로 기준에 도달하지 못했고` };   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+    return { all: _all, down: _down, size: run, nm, end: _all ? `${qName(nm)}${josa은는(nm)} 이번 기간 내내 기준에 도달하지 못했고 ${_why}` : `${qName(nm)}${josa은는(nm)} 지금 단계에서 최근 ${run}회기 연속으로 기준에 도달하지 못해`, mid: _all ? `${qName(nm)}${josa은는(nm)} 이번 기간 내내 기준에 도달하지 못하고 ${_down ? "오히려 조금 내려갔으며" : "오른 폭도 작았으며"}` : `${qName(nm)}${josa은는(nm)} 지금 단계에서 최근 ${run}회기 연속으로 기준에 도달하지 못했고` };   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
   });
   const _oxItems = [];
   {
@@ -24501,7 +24497,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     if (_fin.length > 0 && _finNm.length === _fin.length && _fin.length <= 3) {   // ★ 개수만 적으니 위의 '기준 도달 N개'와 숫자가 달라 보였다 — 이름으로
       const _fl2 = _finNm.length === 1 ? qName(_finNm[0]) : `${_finNm.slice(0, -1).map(n => qName(n)).join(", ")}${josa과와(_finNm[_finNm.length - 2])} ${qName(_finNm[_finNm.length - 1])}`;
       sentences.push(`기준에 도달한 ${_fl2}${josa은는(_finNm[_finNm.length - 1])} 다음 보고 기간에 이어지는 단계나 새 목표로 넘어가겠습니다.`);
-    } else if (_fin.length > 0) sentences.push(`이번 기간에 기준에 도달해 마친 목표 ${_fin.length}개는 다음 보고 기간에 이어지는 단계나 새 목표로 넘어가겠습니다.`);
+    } else if (_fin.length > 0) sentences.push(`이번 기간에 모든 단계를 마친 목표 ${_fin.length}개는 다음 보고 기간에 이어지는 목표나 새 목표로 넘어가겠습니다.`);
   }
   // ★ [중간 5차] 목표를 모두 달성한 아이는 다음 목표 칸이 비어 있었다
   if (sentences.length === 0 && allCompleted && !finalMode) sentences.push(`이번 기간에 진행한 목표가 모두 기준에 도달하여, 다음 보고 기간에는 이어지는 단계나 새 목표를 진행하겠습니다.`);
@@ -29169,6 +29165,7 @@ function DomainCompletionSection({ goals, skipTaskIds = null }) {   // ★ [5차
         </div>
         <div style={{ fontSize: 10, color: "#5a8c1f" }}>
           숙달 비율: {Math.round((masteredAll / totalAll) * 100)}%
+          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 8 }}>※ 미실시: 계획했으나 종결 전까지 시작하지 않은 목표</span>}{/* ★ [실제 아동 검토] '미실시' 뜻 안내 */}
         </div>
       </div>
 
