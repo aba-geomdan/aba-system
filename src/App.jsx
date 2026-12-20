@@ -1880,7 +1880,7 @@ function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 1
   const _P = finalMode ? "치료 기간에" : "본 보고 기간에";
   const _pausedList = stosForReport.filter(s => s.status === "중단");
   const _doneSent = `진행한 ${total}개 단기 목표 가운데 ${done}개가 기준에 도달하였${pausedCnt > 0 ? `으며, ${pausedTailText(_pausedList, finalMode)}` : "습니다"}.`;
-  const _rate = (verb) => `${_P} ${fn}의 평균 정반응률은 ${firstAvg}%에서 ${lastAvg}%로 ${verb}.`;
+  const _rate = (verb) => `${_P} ${fn}의 평균 정반응률${finalMode ? "(바르게 해낸 비율)" : ""}은 ${firstAvg}%에서 ${lastAvg}%로 ${verb}.`;
   if (total === 0) {
     return `${finalMode ? "치료 기간에는" : "본 보고 기간에는"} ${fn}의 평가가 진행되었습니다.`;
   } else if (noPointsAtAll) {
@@ -1892,7 +1892,7 @@ function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 1
           ? `${fn}${josa은는(fn)} ${_P} ${ranText}. ${noRateReason}`
           : `${fn}${josa은는(fn)} ${_P} ${ranText.replace("를 진행했습니다", "를 회기당 1회 기록(O·X) 방식으로 진행했습니다")}.`);
   } else if (done === total && done > 0) {
-    if (finalMode && diff >= 5) return `${_P} ${fn}의 평균 정반응률은 ${firstAvg}%에서 ${lastAvg}%로 올랐으며, 진행한 ${total}개 단기 목표 모두 기준에 도달하였습니다.`;   // ★ [종결] 다른 아이와 같게 정반응률 문장 포함
+    if (finalMode && diff >= 5) return `${_P} ${fn}의 평균 정반응률(바르게 해낸 비율)은 ${firstAvg}%에서 ${lastAvg}%로 올랐으며, 진행한 ${total}개 단기 목표 모두 기준에 도달하였습니다.`;   // ★ [종결] 다른 아이와 같게 정반응률 문장 포함
     return `${_P} ${fn}${josa은는(fn)} 진행한 ${total}개 단기 목표 모두에서 기준에 도달하였습니다.`;
   } else if (diff >= 5) {
     if (done === 0) {
@@ -1908,7 +1908,7 @@ function buildSummary(stosForReport, info, finalMode = false) {   // ★ [2차 1
   } else if (done > 0) {
     return `${_rate("낮아졌습니다")} ${_doneSent}`;
   } else {
-    if (finalMode) return `${_P} ${fn}의 평균 정반응률은 ${lastAvg}%였으며, 종결 시점까지 기준에 도달한 목표는 없었습니다.`;
+    if (finalMode) return `${_P} ${fn}의 평균 정반응률(바르게 해낸 비율)은 ${lastAvg}%였으며, 종결 시점까지 기준에 도달한 목표는 없었습니다.`;
     return `${_P} ${fn}의 평균 정반응률은 ${lastAvg}%이며, 아직 기초선을 쌓는 단계입니다.`;
   }
 }
@@ -2527,7 +2527,7 @@ function buildInterimNextGoal(selected, info) {
     // ★ [삭제] 사회성 2개(사회적 상호작용 확장·공동 활동 참여 향상) 제거 — 개별 보고서에는 근거 데이터가 없다.
     "다양한 환경 일반화":   { cat: "general", desc: `센터에서 익힌 기술이 가정, ${_genInst}, 바깥 장소에서도 안정적으로 나오도록 합니다` },
     "다른 사람과의 일반화": { cat: "general", desc: `익힌 기술을 치료사가 아닌 다른 사람(보호자, 또래, 선생님 등)과도 쓸 수 있도록 넓혀 갑니다` },
-    "자발적 시도 강화":     { cat: "autonomy", desc: `촉구 없이 먼저 시도하는 행동을 더 자주, 더 다양하게 하도록 돕습니다` },
+    "자발적 시도 강화":     { cat: "autonomy", desc: `도움(촉구) 없이 먼저 시도하는 행동을 더 자주, 더 다양하게 하도록 돕습니다` },
     "선택·결정 기회 확대":   { cat: "autonomy", desc: `${fn}${이가(fn)} 간식이나 놀잇감 등을 직접 고르고 정할 기회를 늘려 갑니다` },
     "도전 행동 안정화":     { cat: "challenge", desc: `지금까지의 행동 지원을 이어 가며, 남아 있는 도전 행동을 더 줄여 갑니다` },
     "전환·변화 적응 강화":  { cat: "challenge", desc: `환경이나 일과가 바뀌어도 잘 적응하게 도와, 일상에서 더 안정적으로 지낼 수 있게 합니다` },
@@ -2681,7 +2681,7 @@ function buildInterimStrengths(domAvgs, stos, info, periodStart) {   // ★ [2�
   if (withGrowth.length >= 3) {
     const _ev = withGrowth.slice(1, 3).map(x => x.done
       ? `${qName(x.fullName || x.name)}(${x.multiStage ? "마지막 단계에서 " : ""}처음 ${x.first}%에서 ${x.last}%로 기준 도달)`   // ★ 이미 기준에 도달한 목표에 '최근'만 붙던 것
-      : `${qName(x.fullName || x.name)}(${x.multiStage ? "지금 단계: " : ""}처음 ${x.first}%에서 최근 ${x.last}%)`).join(", ");   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+      : `${qName(x.fullName || x.name)}(처음 ${x.first}%에서 최근 ${x.last}%)`).join(", ");   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
     strengths.push({
       title: "여러 목표의 향상",
       desc: `${_ev} 등 여러 목표의 정반응률이 올랐습니다.`   // ★ [3차 4번] 근거(목표·숫자)를 함께 적는다
@@ -2979,7 +2979,7 @@ function buildHomeMaintenance(selected, info, behaviors, mastery = null) {   // 
       : (Array.isArray(behaviors) && behaviors.some(b => b && String(b.name || "").trim() && ((b.funcs || []).includes("sensory") || isSelfInjuryBehavior(String(b.name || "").trim()))))   // ★ [3차 B]
       ? `문제 행동이 다시 나타나면 먼저 다칠 위험이 없는지 살펴 안전을 확보해 주시고, ${fn}${이가(fn)} 알맞은 방법으로 표현하거나 행동하면 그때 바로 칭찬하고 관심을 보여 주세요`   // ★ [3차 다]
       : `떼쓰기 같은 행동이 나타나면 크게 반응하지 마시고 차분하게 기다려 주시되, 다칠 위험이 있을 때는 안전을 먼저 확보해 주세요. ${fn}${이가(fn)} 말이나 몸짓처럼 알맞은 방법으로 요구하면 바로 들어주고 칭찬해 주세요` },   // ★ [문장 3차] 안전 문장과 부딪히지 않게
-    "정기적 부모 모니터링":       { cat: "monitor",        desc: `주 1회 정도 ${fn}${이가(fn)} 배운 것을 잘 쓰고 있는지 짧게 적어 두세요. 적어 두신 기록은 재평가나 상담을 받으실 때 도움이 됩니다` },
+    "정기적 부모 모니터링":       { cat: "monitor",        desc: `주 1회 정도 ${fn}${이가(fn)} 배운 것을 잘 쓰고 있는지 짧게 적어 두시면 재평가나 상담을 받으실 때 도움이 됩니다` },
     "퇴행 시 즉시 ABA 치료 재개 검토": { cat: "relapse", desc: `배운 기술이 몇 주 넘게 눈에 띄게 줄거나 새로운 문제 행동이 늘어나면, 센터로 연락하셔서 다시 치료나 상담을 받으실지 검토해 주세요` },
     "또래 상호작용 기회 정기 마련": { cat: "social",        desc: `놀이터·또래 만남·소그룹 활동 같은 기회를 정기적으로 만들어 주시면 사회성 발달에 도움이 됩니다. ${fn}${josa이가(fn)} 또래와 어울리도록 곁에서 격려해 주세요` },
     "시각적 일정표·사진 단서 활용": { cat: "predict",        desc: `필요하시면 그림 일정표나 사진으로 하루 일과를 미리 보여 주세요. ${fn}${이가(fn)} 다음에 할 일을 알고 있으면 활동이 바뀔 때 덜 힘들어합니다` }
@@ -3031,7 +3031,7 @@ function buildHomeMaintenance(selected, info, behaviors, mastery = null) {   // 
   const catParagraphs = cats.map(c => buildCatPara(c, byCategory[c]));
 
   const _onlyReg = selected.filter(k => KEY_DESC[k]).every(k => k === "퇴행 시 즉시 ABA 치료 재개 검토");   // '연락'만 있으면 '꾸준히 적용' 끝말이 어색
-  const closing = _onlyReg ? "" : `위 방안을 ${fn}의 발달 상황과 가정 환경에 맞게 조정하여 꾸준히 적용해 주시면 ${_noRecH ? "일상에서 새로운 기술을 익혀 가는" : mastery && mastery.total > 0 && mastery.done === 0 ? "연습해 온 기술을 익혀 가는" : "배운 기술을 유지하는"} 데 도움이 됩니다.`;   // ★ [문장 3차] 바로 아래 권고사항 끝 문장과 같은 문의 안내라 뺌
+  const closing = _onlyReg ? "" : `위 방안을 ${fn}의 발달 상황과 가정 환경에 맞게 조정하여 꾸준히 적용해 주시면 ${_noRecH ? "일상에서 새로운 기술을 익혀 가는" : mastery && mastery.total > 0 && mastery.done === 0 ? "연습해 온 기술이 자리 잡는" : "배운 기술을 유지하는"} 데 도움이 됩니다.`;   // ★ [문장 3차] 바로 아래 권고사항 끝 문장과 같은 문의 안내라 뺌
 
   // ★ [종결 2차] '선호 활동' 칩이 '일상 속 칭찬' 제목 아래 들어갔다 — 고른 칩에 맞게 제목
   return `${intro}\n\n${catParagraphs.join("\n\n")}${closing ? `\n\n${closing}` : ""}`
@@ -3238,7 +3238,7 @@ function buildIepRecommendations(selected, info) {
     "정기 진행 점검":           { cat: "monitoring", desc: `IEP 목표 달성도를 정기적으로 점검하고, 필요하면 목표나 중재 전략을 조정합니다` },   // ★ [IEP 문장 3차] 센터에 정해진 주기가 없어 숫자를 뺌
     "데이터 기반 진행도 평가":  { cat: "monitoring", desc: `회기 기록을 바탕으로 목표별 달성 여부를 판단하고, 진전이 더딘 목표는 교수 방법을 조정합니다` },   // ★ [IEP 문장 3차] 측정 방법 칸과 같은 말이었다
     "마일스톤 재평가":          { cat: "monitoring", desc: `IEP 수립 때와 같은 도구로 수시로 다시 평가합니다` },   // ★ [IEP 5차] 원장님: 6개월마다가 아니라 수시로   // ★ [IEP 문장 3차] 센터엔 학기가 없고, VB-MAPP을 안 쓴 아동에게도 나왔다
-    "타 영역 전문가 협력":      { cat: "collab",     desc: `필요하면 다른 분야 전문가와 협력하여 여러 측면에서 돕습니다` },   // ★ [IEP 문장 5차] 센터에서 언어치료를 직접 하므로 예시에서 뺌(원장님 결정 G)
+    "타 영역 전문가 협력":      { cat: "collab",     desc: `필요하면 다른 분야 전문가와도 협력합니다` },   // ★ [IEP 문장 5차] 센터에서 언어치료를 직접 하므로 예시에서 뺌(원장님 결정 G)
     // ★ [26 나이별 기관] 만 나이로 기관 이름을 고른다
     "교육기관 연계":            { cat: "collab",     desc: (_band === "school" || _band === "preschool") ? `${fn}${이가(fn)} 다니는 ${_band === "preschool" ? "어린이집이나 유치원" : _inst}${has받침(_inst) ? "과" : "와"} 정보를 나누어 같은 방향으로 지도합니다` : `${fn}${이가(fn)} ${_inst}에 다니는 경우, 해당 기관과 정보를 나누어 같은 방향으로 지도합니다` },   // ★ [IEP 문장 5차] 만 4세 이상은 다니는 것으로 보고 조건을 뗌   // ★ [IEP 문장 3차] 기관에 다니지 않는 아동도 있다
     "확장 목표 단계적 도입":    { cat: "future",     desc: `현재 목표를 이루는 대로 다음 단계 과제를 차례로 도입합니다` },
@@ -4025,7 +4025,7 @@ const IEP_OBSERVATION_PHRASES = {
   attention: {
     full: {
       strength: "아동은 눈에 띄는 자극이나 좋아하는 활동에는 짧게 주의를 기울이며, 안정적인 환경에서는 잠시나마 집중을 이어 갑니다. 어른의 정서적 반응이나 강화제가 함께 있을 때 그 시간이 일시적으로 길어져, 주의 집중의 기초가 있는 것으로 보입니다. 앞으로 학습 회기에서 집중하는 시간을 조금씩 늘리고, 활동 사이에 주의를 옮기는 힘을 기르는 것을 목표로 합니다.",
-      improvement: "아동은 주변 자극에 주의가 쉽게 흐트러져 오래 이어지지 않으므로, 학습에 참여할 만큼 주의를 유지하는 힘부터 길러야 합니다. 강한 강화제가 있어도 활동이나 자극이 바뀌면 곧 관심이 다른 데로 옮겨 갑니다. 좋아하는 보상을 활용해 집중 시간을 조금씩 늘리고, 주변 자극을 정리하며, 시각적 일정표로 스스로 조절하도록 돕는 것이 적절합니다."
+      improvement: "아동은 주변 자극에 쉽게 주의가 흐트러지고 집중이 오래 이어지지 않아, 학습에 참여할 만큼 집중을 유지하는 힘부터 길러야 합니다. 강한 강화제가 있어도 활동이나 자극이 바뀌면 곧 관심이 다른 데로 옮겨 갑니다. 좋아하는 보상을 활용해 집중 시간을 조금씩 늘리고, 주변 자극을 정리하며, 시각적 일정표로 스스로 조절하도록 돕는 것이 적절합니다."
     },
     partial: {
       strength: "아동은 관심 있는 활동에는 비교적 잘 집중하며, 짧은 학습 회기에서는 어른의 안내에 따라 과제에 참여합니다. 강화제를 함께 쓰면 참여가 꾸준히 이어져, 배우는 데 필요한 주의 능력의 기초가 갖추어지고 있는 것으로 보입니다. 앞으로 비선호 활동에서도 주의를 유지하고, 활동 사이를 매끄럽게 옮기며, 그룹 안에서도 집중하는 것을 목표로 합니다.",
@@ -12368,6 +12368,13 @@ export default function App() {
     };
     reportGoalsAsOf.forEach(g => {
       const _goalStartedByEnd = !!periodEnd && (g.tasks || []).some(t => { const f = _firstRec(t); return f && f <= periodEnd; });
+      // ★ [전체 검토 4번 · 원장님 결정] 문장 속 목표 이름을 카드 제목(단계 이름)과 맞춘다 — 기간 안에 기록이 있는 마지막 단계(중단 단계는 뒤로)
+      const _stepNm = (() => {
+        const _rec = (g.tasks || []).filter(t => { const f = _firstRec(t); return f && (!periodEnd || f <= periodEnd); });
+        const _act = _rec.filter(t => (t.listGroup || "1") !== "paused");
+        const _t = _act[_act.length - 1] || _rec[_rec.length - 1] || (g.tasks || [])[0];
+        return _t && _t.name ? String(_t.name).trim() : "";
+      })();
       (g.tasks || []).forEach(t => {
         if (_goalStartedByEnd) { const f = _firstRec(t); if (f && f > periodEnd) return; }   // ★ [3차 5번]
         const _lg = t.listGroup || "1";
@@ -12411,7 +12418,7 @@ export default function App() {
           rawDomain: g.domain,
           subDomain: g.subDomain,
           goalId: g.id,      // ★ [48-1] 목표 병합 키 — goalName이 비면 STO명으로 갈라졌다
-          goalName: iepPrintGoalName(itemLabel(g.item)),  // ★ [보고서 2차] '->'·'(5)'·'— Intraverbal' 정리(IEP와 같게) · 상위 영역목표명 — ★ [80-1] 책 문항 번호는 떼고 넘긴다.
+          goalName: _stepNm || iepPrintGoalName(itemLabel(g.item)),  // ★ [전체 검토 4번] 카드 제목과 같은 단계 이름 · ★ [보고서 2차] '->'·'(5)'·'— Intraverbal' 정리(IEP와 같게) · 상위 영역목표명 — ★ [80-1] 책 문항 번호는 떼고 넘긴다.
           //   여기서 만든 stosForReport가 보고서 문장·강점·주요 변화·중단 목록의 목표명이 된다.
           source: g.source || "ELCAR",  // ★ 커리큘럼
           status,
@@ -19127,7 +19134,7 @@ function PrintView({ memoPicks = null, lateNotes = null, info, goals: goalsProp,
 '#printable-report svg{display:block!important;margin-left:auto!important;margin-right:auto!important}\n' +
 'body{font-family:\'Malgun Gothic\',\'Noto Sans KR\',sans-serif;font-size:10.5pt;line-height:1.75;color:#333;word-break:keep-all;overflow-wrap:break-word;-webkit-hyphens:none;hyphens:none;orphans:3;widows:3}\n' +
 '*{word-break:keep-all;overflow-wrap:break-word}\n' +
-'@page{size:A4 portrait;margin:22mm 14mm 20mm 14mm;@top-center{content:"검단ABA언어행동연구소";font-family:\'Pretendard\',\'Malgun Gothic\',sans-serif;font-size:8.5pt;color:#D4728A;font-weight:600;letter-spacing:0.5px}@bottom-left{content:""}@bottom-center{content:"© 검단ABA언어행동연구소 · 민다혜(BCBA) — 무단 복제·배포·재판매 금지";font-family:\'Pretendard\',\'Malgun Gothic\',sans-serif;font-size:6.5pt;color:#bbb;letter-spacing:0.2px}@bottom-right{content:"Page " counter(page) " / " counter(pages);font-family:\'Pretendard\',\'Malgun Gothic\',sans-serif;font-size:7.5pt;color:#999}}\n' +
+'@page{size:A4 portrait;margin:22mm 14mm 20mm 14mm;@top-center{content:"검단ABA언어행동연구소";font-family:\'Pretendard\',\'Malgun Gothic\',sans-serif;font-size:8.5pt;color:#D4728A;font-weight:600;letter-spacing:0.5px}@bottom-left{content:""}@bottom-center{content:"© 검단ABA언어행동연구소 · 민다혜(BCBA) — 무단 복제·배포 금지";font-family:\'Pretendard\',\'Malgun Gothic\',sans-serif;font-size:6.5pt;color:#bbb;letter-spacing:0.2px}@bottom-right{content:"Page " counter(page) " / " counter(pages);font-family:\'Pretendard\',\'Malgun Gothic\',sans-serif;font-size:7.5pt;color:#999}}\n' +
 '/* 본문 배경 워터마크 - 복제 방지 */\n' +
 '#printable-report{position:relative}\n' +
 '#printable-report::before{content:"검단ABA";position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-30deg);font-size:100pt;font-weight:900;color:rgba(212,114,138,0.05);z-index:0;pointer-events:none;letter-spacing:8px;font-family:\'Malgun Gothic\',\'Noto Sans KR\',sans-serif;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}\n' +
@@ -19186,7 +19193,7 @@ function PrintView({ memoPicks = null, lateNotes = null, info, goals: goalsProp,
 'svg.dashboard-bigchart{width:560px!important;height:150px!important;max-width:560px!important;min-width:560px!important;display:block!important;margin:0 auto!important}\n' +
 '/* Info 표 */\n' +
 '.info-table-main{font-size:12pt!important;margin-bottom:12pt!important;border:1px solid ' + PKL + '!important}\n' +
-'.info-table-main td{padding:9pt 12pt!important;line-height:1.6!important;font-size:11pt!important;border:1px solid ' + PKL + '!important;vertical-align:middle!important}\n' +
+'.info-table-main td{word-break:keep-all!important;padding:9pt 12pt!important;line-height:1.6!important;font-size:11pt!important;border:1px solid ' + PKL + '!important;vertical-align:middle!important}\n' +
 '.info-table-main td:nth-child(odd){font-weight:600!important;width:16%!important;color:' + PKD + '!important;background:' + PKL + '!important;letter-spacing:0.5px!important}\n' +
 '.info-table-main td:nth-child(even){color:#222!important;background:#fff!important}\n' +
 '/* 마지막 자식 마진 정리 */\n' +
@@ -19830,7 +19837,7 @@ cleanedHTML + '\n' +
             return (
               <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#444" }}>
                 <p style={{ margin: "0 0 6px" }}>
-                  <b>측정 방법</b> — 회기마다 목표별로 정해진 횟수만큼 반응 기회를 주고, 바르게 반응한 비율(정반응률)을 기록합니다.
+                  <b>측정 방법</b> — 회기마다 목표별로 정해진 횟수만큼 반응 기회를 주고, 바르게 반응한 비율(정반응률)을 기록합니다. 시간이나 개수로 정한 목표는 지속 시간이나 누적 개수를 함께 기록합니다.
                 </p>
                 <p style={{ margin: "0 0 10px" }}>
                   <b>달성 기준</b> — 정반응률 <b>80% 이상이 2회기 연속</b> 나오면 달성으로 보며, 이때 촉구 없이 스스로 반응했는지, 다른 사람·장소에서도 같은 반응이 보이는지를 함께 살핍니다.
@@ -20667,7 +20674,7 @@ cleanedHTML + '\n' +
         {/* ═══ 10. 승인서 / 확인 및 서명 ═══ */}
         {/* 두 모드 모두 동일한 디자인 (중간보고서 스타일로 통일) — IEP는 동의 본문만 추가 */}
         {isIepMode ? (
-          <div className="signature-section" style={{ pageBreakBefore: "always", breakBefore: "page", pageBreakInside: "avoid", breakInside: "avoid" }}>
+          <div className="signature-section" style={{ marginTop: 28, pageBreakInside: "avoid", breakInside: "avoid" }}>{/* ★ [인쇄] 원장님 결정 — 늘 새 쪽에서 시작하던 것을, 앞 내용 아래에 붙이고 모자랄 때만 넘김(거의 빈 쪽 방지) */}
            <div style={{ paddingTop: 4 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: PKD, marginBottom: 12, letterSpacing: "0.5px", textAlign: "center" }}>개별화 교육 계획안 작성 확인{/* ★ [3차 22번] 문서 이름 통일 */}</div>
             {/* IEP 고유: 작성 확인 본문 */}
@@ -20712,7 +20719,7 @@ cleanedHTML + '\n' +
           </div>
         ) : (
           /* ═══ 서명란 — USER_APP 4076~4097줄 그대로 ═══ */
-          <div className="signature-section" style={{ pageBreakBefore: "always", breakBefore: "page", pageBreakInside: "avoid", breakInside: "avoid" }}>
+          <div className="signature-section" style={{ marginTop: 28, pageBreakInside: "avoid", breakInside: "avoid" }}>{/* ★ [인쇄] 원장님 결정 — 늘 새 쪽에서 시작하던 것을, 앞 내용 아래에 붙이고 모자랄 때만 넘김(거의 빈 쪽 방지) */}
            <div style={{ paddingTop: 4 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: PKD, marginBottom: 12, letterSpacing: "0.5px", textAlign: "center" }}>확인 및 서명</div>
             <table style={{ width: "75%", margin: "0 auto", borderCollapse: "collapse", fontSize: 12 }} className="signature-table">
@@ -20752,7 +20759,7 @@ cleanedHTML + '\n' +
                 return (
                   <>
                     {_sd.size === 0   /* ★ [3차 10번] 기록이 0건이면 '기록을 바탕으로 정리' 대신 기록이 없다는 사실대로 */
-                      ? <>본 보고서는 {info.name} 아동의 IEP에 따라 작성되었으며, 본 보고 기간에는 아직 기록된 데이터가 없어 계획된 목표를 중심으로 정리하였습니다.<br/></>
+                      ? <>이 보고서는 {info.name} 아동의 IEP에 따라 작성되었으며, 이번 보고 기간에는 아직 기록된 데이터가 없어 현재 상황과 앞으로의 방향을 중심으로 정리하였습니다.<br/></>
                       : _sd.size < 3
                       ? <>본 보고서는 {info.name} 아동의 IEP에 따라 작성되었으며, 본 보고 기간 기록을 바탕으로 진행 상황을 정리하였습니다.<br/></>
                       : <>이 보고서는 {info.name} 아동의 IEP에 따라 회기 기록을 분석하여, {childName}의 강점과 진행 상황을 정리한 것입니다.<br/></>}
@@ -20816,7 +20823,7 @@ cleanedHTML + '\n' +
               content: "";
             }
             @bottom-center {
-              content: "© 검단ABA언어행동연구소 · 민다혜(BCBA) — 무단 복제·배포·재판매 금지";
+              content: "© 검단ABA언어행동연구소 · 민다혜(BCBA) — 무단 복제·배포 금지";
               font-family: 'Pretendard','Noto Sans KR','Malgun Gothic',sans-serif;
               font-size: 6.5pt;
               color: #bbb;
@@ -20859,7 +20866,7 @@ cleanedHTML + '\n' +
           #printable-report table:first-of-type td:nth-child(odd) { background: ${PKL} !important; font-weight: 600 !important; width: 16% !important; color: ${PKD} !important; font-size: 10.5pt !important; }
           /* Info 표 명시적 규칙 — 라벨 핑크 (IEP 표지 정보표와 통일된 색감) */
           .info-table-main { font-size: 11pt !important; border: 1px solid ${PKL} !important; }
-          .info-table-main td { padding: 9pt 12pt !important; font-size: 11pt !important; line-height: 1.6 !important; border: 1px solid ${PKL} !important; vertical-align: middle !important; }
+          .info-table-main td { word-break: keep-all !important; padding: 9pt 12pt !important; font-size: 11pt !important; line-height: 1.6 !important; border: 1px solid ${PKL} !important; vertical-align: middle !important; }
           .info-table-main td:nth-child(odd) { font-weight: 600 !important; color: ${PKD} !important; background: ${PKL} !important; letter-spacing: 0.5px !important; }
           .info-table-main td:nth-child(even) { color: #222 !important; background: #fff !important; }
           /* 보고서 섹션 컨테이너 — borderTop 있는 div = 본문 4섹션 */
@@ -23557,7 +23564,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       const key = goalKeyOf(s);
       if (!key) return;
       if (!byGoal[key]) byGoal[key] = { name: fullTaskName(s.goalName || s.name), items: [] };   // ★ [11] 문장에는 전체 이름
-      byGoal[key].items.push({ order, status: s.status });
+      byGoal[key].items.push({ order, status: s.status, nm: fullTaskName(s.name || "") });   // ★ [전체 검토 4번] 단계 이름(카드 제목)
     });
     let steps = 0;
     const advanced = [];
@@ -23565,10 +23572,10 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       const sorted = g.items.slice().sort((a, b) => a.order - b.order);
       let n = 0;
       sorted.forEach((it, i) => { if (it.status === "완료" && i < sorted.length - 1) n++; });
-      if (n > 0) { steps += n; advanced.push({ name: g.name, n, allDone: sorted.every(it => it.status === "완료") }); }
+      if (n > 0) { steps += n; advanced.push({ name: g.name, n, allDone: sorted.every(it => it.status === "완료"), stepNames: sorted.map(it => it.nm).filter(Boolean) }); }
     });
     advanced.sort((a, b) => b.n - a.n);
-    return { steps, goals: advanced.length, exemplar: advanced.length > 0 ? advanced[0].name : "주요 목표", exAllDone: advanced.length > 0 && advanced[0].allDone };
+    return { steps, goals: advanced.length, exemplar: advanced.length > 0 ? advanced[0].name : "주요 목표", exAllDone: advanced.length > 0 && advanced[0].allDone, exSteps: advanced.length > 0 ? advanced[0].stepNames : [] };
   })();
 
   const highRate = active.filter(s => {
@@ -23770,11 +23777,11 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const _activeDoms = new Set(active.map(s0 => cleanDomainKey(s0.domain)));
     const sorted = [...domAvgs].filter(d => d.sessions == null || d.sessions >= COMPARE_EDGE_N).filter(d => _activeDoms.has(cleanDomainKey(d.domain))).sort((a, b) => b.avg - a.avg);
     // ★ [2차 13번] 집중 지도 기준을 막대 범례와 같은 60% 미만으로(원장님 결정) — 숫자로 적는 쪽도 같은 경계에서 나눈다
-    const named = sorted.filter(d => d.avg >= 60).map(d => `${cleanDomainKey(d.domain)} ${d.avg}%`);
+    const named = sorted.filter(d => d.avg >= 60).map(d => `${cleanDomainKey(d.domain)}(${d.avg}%)`);
     const _lowSorted = sorted.filter(d => d.avg < 60).sort((a, b) => a.avg - b.avg || String(a.domain).localeCompare(String(b.domain)));   // ★ 다음 목표 칸과 같은 정렬
     const lowNames = _lowSorted.map(d => `'${cleanDomainKey(d.domain)}'`);   // ★ 다음 목표 칸과 같은 순서(낮은 영역부터)
     const parts = [];
-    if (named.length > 0) parts.push(`최근 정반응률은 ${named.join(", ")}입니다.`);   // ★ [문장 4차]
+    if (named.length > 0) parts.push(`최근 정반응률이 높은 영역은 ${named.join(", ")}입니다.`);   // ★ [전체 검토] '청자 93%입니다'가 어색했다   // ★ [문장 4차]
     if (lowNames.length > 0) {
       // ★ [2차 13번] 기준을 60%로 올리며 '인지 및 언어 영역'처럼 이름이 '영역'으로 끝나는 영역이 들어와 "영역' 영역은"이 생겼다 — 다음 목표 문장(1차 15-④)과 같이 덧붙이지 않는다
       const _lowLast = cleanDomainKey(_lowSorted[_lowSorted.length - 1].domain);
@@ -23965,9 +23972,16 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     //    실제 '리스트 상향'은 한 목표 안에서 다음 단계로 넘어간 경우다.
     //    준거를 달성했는데 뒤에 이어지는 단계가 없으면 그 목표가 끝난 것이지 상향이 아니다.
     // ★ [29 내부 용어] "리스트를 상향" → "다음 단계로 올라갔습니다"
+    // ★ [전체 검토 4번] 목표 이름이 단계 이름(카드 제목)이 되면서 '무엇이' 올라갔는지 앞 단계 이름을 함께 적는다
+    const _exS = listAdvance.exSteps || [];
+    const _qL = (arr) => arr.map(x => qName(x)).join(", ");
+    const _allDoneTxt = _exS.length >= 2 && _exS.length <= 3
+      ? `${_qL(_exS.slice(0, -1))}에 이어 ${qName(_exS[_exS.length - 1])}까지 이번 기간에`
+      : _exS.length > 3 ? `${qName(_exS[0])}부터 ${qName(_exS[_exS.length - 1])}까지 이번 기간에` : `${qName(listAdvance.exemplar)}까지 이번 기간에`;
+    const _cur = listAdvance.exemplar, _prevIdx = _exS.lastIndexOf(_cur) - 1, _prev = _prevIdx >= 0 ? _exS[_prevIdx] : "";
     sec1Parts.splice(_advAt, 0, listAdvance.goals === 1
-      ? (listAdvance.exAllDone ? `${qName(listAdvance.exemplar)} 목표는 이번 기간에 ${(["", "한", "두", "세", "네", "다섯", "여섯"][listAdvance.steps + 1] || (listAdvance.steps + 1))} 단계를 모두 마쳤습니다.`   // '마지막 단계'라 하면 다음 목표 칸의 '이어지는 단계'와 부딪쳤다   // ★ 단계를 다 마친 목표에 '두 단계 올라갔습니다'만 나가 아직 진행 중처럼 읽혔다
-        : listAdvance.steps === 1 ? `${qName(listAdvance.exemplar)} 목표가 다음 단계로 올라갔습니다.` : `${qName(listAdvance.exemplar)} 목표는 이번 기간에 ${(["", "한", "두", "세", "네", "다섯"][listAdvance.steps] || listAdvance.steps)} 단계 올라갔습니다.`)   // ★ [문장 3차] 1개인데 '등'·'총 1번'
+      ? (listAdvance.exAllDone ? `${_allDoneTxt} ${(["", "한", "두", "세", "네", "다섯", "여섯"][listAdvance.steps + 1] || (listAdvance.steps + 1))} 단계를 모두 마쳤습니다.`
+        : listAdvance.steps === 1 ? `${_prev ? `${qName(_prev)}${josa을를(_prev)} 마치고 ` : ""}다음 단계인 ${qName(_cur)}${josa으로(_cur)} 올라갔습니다.` : `${_exS.length > 1 ? `${qName(_exS[0])}부터 ` : ""}${qName(_cur)}까지 이번 기간에 ${(["", "한", "두", "세", "네", "다섯"][listAdvance.steps] || listAdvance.steps)} 단계 올라갔습니다.`)
       : listAdvance.steps <= listAdvance.goals
         ? `${qName(listAdvance.exemplar)} 등 ${listAdvance.goals}개 목표가 다음 단계로 올라갔습니다.`   // ★ [문장 4차]
         : `${qName(listAdvance.exemplar)} 등 ${listAdvance.goals}개 목표가 모두 ${listAdvance.steps}번 다음 단계로 올라갔습니다.`);   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
@@ -24078,13 +24092,13 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       : (d1 === "up" && !_bothNum && g1.last < 60) ? `'${g1.domainLabel}' 영역${cnt(g1)}은 아직 낮은 편이나 정반응률이 오르고 있고`
       : d1 === "up" ? `'${g1.domainLabel}' 영역${cnt(g1)}의 정반응률이${_rng(g1)} 높아졌고`   // ★ [중간 5차] '%포인트' 대신 처음·최근 값
       : d1 === "down" ? `'${g1.domainLabel}' 영역${cnt(g1)}의 정반응률은${_rng(g1)} 낮아졌고`
-      : (!finalMode && _stUp(g1)) ? `'${g1.domainLabel}' 영역${cnt(g1)}은 진행 중인 목표가 오르고 있고`
+      : (!finalMode && _stUp(g1)) ? `'${g1.domainLabel}' 영역${cnt(g1)}은 진행 중인 목표의 정반응률이 오르고 있고`
       : `'${g1.domainLabel}' 영역${cnt(g1)}은 비슷한 수준을 유지했고`;
     const also = (d1 === d2 || (d1 === "keep" && d2 === "same") || (d1 === "same" && d2 === "keep")) ? "도" : "은";
     const desc2 = d2 === "keep" ? `'${g2.domainLabel}' 영역${cnt(g2)}${also} 일관되게 수행되고 있습니다`
       : d2 === "up" ? `'${g2.domainLabel}' 영역${cnt(g2)}${also}${_rng(g2)} 높아졌습니다`
       : d2 === "down" ? `'${g2.domainLabel}' 영역${cnt(g2)}${also}${_rng(g2)} 낮아졌습니다`
-      : (!finalMode && _stUp(g2)) ? `'${g2.domainLabel}' 영역${cnt(g2)}${also} 진행 중인 목표가 오르고 있습니다`
+      : (!finalMode && _stUp(g2)) ? `'${g2.domainLabel}' 영역${cnt(g2)}${also} 진행 중인 목표의 정반응률이 오르고 있습니다`
       : `'${g2.domainLabel}' 영역${cnt(g2)}${also} 비슷한 수준을 유지했습니다`;
     const doneText = (finalMode && done.length > 0) ? ` 전체 ${stos.length}개 단기 목표 중 ${done.length}개에서 기준에 도달했습니다.` : "";   // ★ [중간 5차] 중간보고서는 핵심 요약에 같은 문장이 있다
     const accelText = acceleratingTrend ? " 최근 회기에서 더 빠르게 올라가고 있습니다." : "";
@@ -24380,7 +24394,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const _sv = (g.series || []).slice(-run); const _k = Math.min(3, Math.floor(_sv.length / 2)) || 1;
     const _down = _sv.slice(-_k).reduce((x, y) => x + y, 0) / _k < _sv.slice(0, _k).reduce((x, y) => x + y, 0) / _k;   // ★ 오히려 내려간 목표에 '오른 폭도 작아'가 붙었다(도하 '수 세기' 53→47)
     const _why = _down ? "오히려 조금 내려가" : "오른 폭도 작아";
-    return { all: _all, down: _down, size: run, nm, end: _all ? `${qName(nm)}${josa은는(nm)} 이번 기간 내내 기준에 도달하지 못했고 ${_why}` : `${qName(nm)}${josa은는(nm)} 지금 단계에서 최근 ${run}회기 연속으로 기준에 도달하지 못해`, mid: _all ? `${qName(nm)}${josa은는(nm)} 이번 기간 내내 기준에 도달하지 못하고 ${_down ? "오히려 조금 내려갔으며" : "오른 폭도 작았으며"}` : `${qName(nm)}${josa은는(nm)} 지금 단계에서 최근 ${run}회기 연속으로 기준에 도달하지 못했고` };   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+    return { all: _all, down: _down, size: run, nm, end: _all ? `${qName(nm)}${josa은는(nm)} 이번 기간 내내 기준에 도달하지 못했고 ${_why}` : `${qName(nm)}${josa은는(nm)} 최근 ${run}회기 연속으로 기준에 도달하지 못해`, mid: _all ? `${qName(nm)}${josa은는(nm)} 이번 기간 내내 기준에 도달하지 못하고 ${_down ? "오히려 조금 내려갔으며" : "오른 폭도 작았으며"}` : `${qName(nm)}${josa은는(nm)} 최근 ${run}회기 연속으로 기준에 도달하지 못했고` };   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
   });
   const _oxItems = [];
   {
@@ -29151,7 +29165,7 @@ function DomainCompletionSection({ goals, skipTaskIds = null }) {   // ★ [5차
         <div style={{ fontWeight: 600, marginBottom: 4 }}>
           📊 전체 종결 시점 — {domains.length}개 영역, {masteredAll === 0 ? <>총 {totalAll}개 목표 · 숙달한 목표 없음</> : masteredAll === totalAll ? <>총 {totalAll}개 목표 <span style={{ color: "#3a6014", fontSize: 13 }}>모두 숙달</span></> : <>총 {totalAll}개 목표 중 <span style={{ color: "#3a6014", fontSize: 13 }}>{masteredAll}개 숙달</span></>}
           {pausedAll > 0 && <span style={{ color: "#a87108", marginLeft: 6 }}> · {pausedAll}개 중단</span>}
-          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 6 }}> · {upcomingAll}개 진행 예정</span>}
+          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 6 }}> · {upcomingAll}개 미실시</span>}   {/* ★ [전체 검토 5번] 종결에서 '진행 예정'은 앞으로 할 일처럼 읽혔다(원장님: 미실시) */}
         </div>
         <div style={{ fontSize: 10, color: "#5a8c1f" }}>
           숙달 비율: {Math.round((masteredAll / totalAll) * 100)}%
@@ -29241,7 +29255,7 @@ function DomainCompletionSection({ goals, skipTaskIds = null }) {   // ★ [5차
                 {d.mastered > 0 && <span style={{ color: "#5a8c1f" }}>✓ 숙달 {d.mastered}</span>}
                 {d.ongoing > 0 && <span style={{ color: "#a87108" }}>● 진행 중 {d.ongoing}</span>}
                 {d.paused > 0 && <span style={{ color: "#967040" }}>⏸ 중단 {d.paused}</span>}
-                {(d.upcoming || 0) > 0 && <span style={{ color: "#7A736A" }}>◦ 진행 예정 {d.upcoming}</span>}
+                {(d.upcoming || 0) > 0 && <span style={{ color: "#7A736A" }}>◦ 미실시 {d.upcoming}</span>}
               </div>
             </div>
           );
