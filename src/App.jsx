@@ -18819,9 +18819,16 @@ function BarChart({ data }) {
               <text x={labelW - 12} y={y + rowH / 2 + 4} textAnchor="end" fontSize="12" fill="#888" fontWeight="500">{shown}</text>
               <rect x={labelW} y={y + 4} width={barAreaW} height={rowH - 8} fill="#F5F5F5" rx="4" />
               <rect x={labelW} y={y + 4} width={w} height={rowH - 8} fill={GRAY} rx="4" opacity=".7" />
+              {/* ★ [실제 아동 검토 3 · 원장님 승인 미리보기] 막대가 길어 글자가 종이 밖으로 잘리면 막대 안쪽 오른쪽에 넣는다(임은하·김연우·신예준) */}
+              {(() => { const _est = [...noteShown].reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 11.5 : 6.5), 0); return labelW + w + 8 + _est > W - 4; })() ? (
+              <text x={labelW + w - 8} y={y + rowH / 2 + 4} textAnchor="end" fontSize="11.5" fill="#333" fontWeight="600">
+                {noteShown}
+              </text>
+              ) : (
               <text x={labelW + w + 8} y={y + rowH / 2 + 4} fontSize="11.5" fill="#888" fontWeight="500">
                 {noteShown}
               </text>
+              )}
             </g>
           );
         }
@@ -28516,6 +28523,12 @@ function GrowthLineChart({ goals, dates, getTimeline, memoDots = null, picks = n
   for (let k = pts.length - 1; k >= 0; k--) {
     if (_prevX - pts[k].x >= MIN_GAP) { labelIdx.add(k); _prevX = pts[k].x; }
   }
+  // ★ [실제 아동 검토 3 · 원장님 승인 미리보기] 첫 점 숫자는 늘 보이게 — 핵심 요약의 '처음 %'가 그래프에서 숨었다(정지안 15%)
+  //    첫 점과 너무 가까운 다른 숫자를 대신 뺀다(마지막 점은 그대로)
+  if (pts.length > 1 && !labelIdx.has(0) && pts[pts.length - 1].x - pts[0].x >= MIN_GAP) {
+    [...labelIdx].forEach(k => { if (k > 0 && k < pts.length - 1 && pts[k].x - pts[0].x < MIN_GAP) labelIdx.delete(k); });
+    labelIdx.add(0);
+  }
   const path = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
   // ★ [메모 활용] 메모 날짜를 그래프 위치로 — 그날 기록이 없으면 가장 가까운 기록일 자리에 둔다
   const _dayMs = (d) => Date.parse(d + "T00:00:00");
@@ -28558,17 +28571,18 @@ function GrowthLineChart({ goals, dates, getTimeline, memoDots = null, picks = n
             <path d={`M ${p.x} ${padT + chartH - 7} L ${p.x - 4} ${padT + chartH - 1} L ${p.x + 4} ${padT + chartH - 1} Z`} fill="#999" />
           )}
           {labelIdx.has(i) && (
-            <text
-              x={i === 0 ? p.x + 6 : (i === pts.length - 1 ? p.x - 6 : p.x)}
-              y={p.y < padT + 18 ? p.y + 16 : p.y - 9}
-              fontSize="10" fill={PKD}
-              textAnchor={i === 0 ? "start" : (i === pts.length - 1 ? "end" : "middle")}
-              fontWeight="700">{p.avg}%</text>
-          )}
-          {labelIdx.has(i) && (
             <text x={p.x} y={H - padB + 14} fontSize="9" fill="#888" textAnchor="middle">{p.date.slice(5)}</text>
           )}
         </g>
+      ))}
+      {/* ★ [실제 아동 검토 3] 숫자는 점·선을 다 그린 뒤에 흰 테두리를 둘러 맨 위에 — 옆 점 동그라미에 '34%'의 '3'이 가렸다(송지환·김우빈·신예준) */}
+      {pts.map((p, i) => labelIdx.has(i) && (
+        <text key={"v" + i}
+          x={i === 0 ? p.x + 6 : (i === pts.length - 1 ? p.x - 6 : p.x)}
+          y={p.y < padT + 18 ? p.y + 16 : p.y - 9}
+          fontSize="10" fill={PKD} stroke="#fff" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke"
+          textAnchor={i === 0 ? "start" : (i === pts.length - 1 ? "end" : "middle")}
+          fontWeight="700">{p.avg}%</text>
       ))}
       {/* ★ [메모 활용] 선생님 화면 — 메모가 있는 날 점 (인쇄에는 memoDots를 넘기지 않는다) */}
       {dotList.map(m => {
