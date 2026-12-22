@@ -18807,7 +18807,7 @@ function BarChart({ data }) {
         const shown = label.length > 30 ? label.substring(0, 29) + "…" : label;
         if (d.noRate || d.starting) {
           // ★ [60-2] 회색 행 두 종류 — 아직 값이 아닌 것(시작 단계)과 %로 환산 못 하는 것(O·X 등).
-          const w = d.noRate ? 4 : Math.max(4, (Math.min(d.avg || 0, 100) / 100) * barAreaW);
+          const w = 4;   // ★ [인쇄 모양] 숫자를 보여 주지 않는 회색 줄인데 길이가 값처럼 달라 점수로 읽혔다(곽은제 사회성) — 모두 짧게
           // ★ [60-16] '시작 단계'는 정반응률 목표의 회기 수만 센 값이다(maxSessions).
           //    O·X 목표는 거기 안 들어가서, 영역 대부분이 O·X인데 정반응률 목표
           //    하나가 1회기면 영역 전체가 "시작 단계 · 1회기"로 찍혔다.
@@ -19691,7 +19691,7 @@ cleanedHTML + '\n' +
         {/* ═══ 새 5. 개별화 프로그램 계획안 (IEP 영역별 큰 표) ═══ */}
         {/* ★ [정밀화] 커리큘럼별로 분리 - ELCAR / VB-MAPP / ESDM / 기타 각각 별도 표 */}
         {isIepMode && (
-          <PrintSection num={nextSn()} title="개별화 교육 계획안 (IEP)" /* ★ [3차 22번] 문서 이름 통일 */>
+          <PrintSection num={nextSn()} title="개별화 교육 계획안 (IEP)" allowSplit /* ★ [3차 22번] 문서 이름 통일 · [인쇄 모양] 통째로 넘겨 앞 쪽이 비었다(고규리) */>
             {(() => {
               if (goals.length === 0) {
                 return <div style={{ fontSize: 10.5, color: "#767676", padding: "12px 14px", textAlign: "center", border: "1px dashed #e0c8d0", borderRadius: 4 }}>IEP에 포함된 목표가 없습니다.</div>;
@@ -19719,19 +19719,9 @@ cleanedHTML + '\n' +
                   grouped[key].push(g);
                 });
                 return (
-                  <div key={src} style={{ marginBottom: 16, padding: 12, background: meta.bg, border: `2px solid ${meta.accent}`, borderRadius: 8, pageBreakInside: "avoid", breakInside: "avoid" }}>
-                    {/* 커리큘럼 헤더 */}
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, paddingBottom: 6, borderBottom: `1.5px solid ${meta.accent}` }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: meta.deep }}>● {src === "기타" ? "기타 목표" : `${meta.label} 평가`}</span>
-                      <span style={{ fontSize: 10, fontWeight: 500, color: meta.deep, opacity: 0.8 }}>{items.length}개 목표 · {Object.keys(grouped).length}개 영역</span>
-                    </div>
-                    {/* ★ [정밀화] 커리큘럼 단위 설명 단락 — 자동 생성 + 이름 자동 치환 */}
-                    <div style={{ fontSize: 12, lineHeight: 1.75, color: "#333", marginBottom: 10, padding: "0 4px" }}>
-                      {personalizeText(generateCurriculumDescription(src, items, goals), childName)}
-                    </div>
-                    {/* 영역별 작은 카드들 */}
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      {Object.entries(grouped).map(([cat, gItems]) => (
+                  <div key={src} style={{ marginBottom: 16, padding: 12, background: meta.bg, border: `2px solid ${meta.accent}`, borderRadius: 8 }}>{/* ★ [인쇄 모양] 묶음 전체를 다음 쪽으로 넘기지 않는다(곽은제 6쪽이 5줄만) — 영역 카드 하나는 그대로 안 쪼갬 */}
+                    {(() => {
+                    const _card = ([cat, gItems]) => (
                         <div key={cat} style={{ background: "#fff", border: `1px solid ${meta.accent}`, borderRadius: 6, padding: "8px 12px", pageBreakInside: "avoid", breakInside: "avoid" }}>
                           <div style={{ fontSize: 12, fontWeight: 600, color: meta.deep, marginBottom: 4 }}>{cat}</div>
                           <div style={{ fontSize: 12, color: "#333", lineHeight: 1.85 }}>
@@ -19743,8 +19733,30 @@ cleanedHTML + '\n' +
                             ))}
                           </div>
                         </div>
-                      ))}
+                    );
+                    const _ents = Object.entries(grouped);
+                    return (<>
+                    {/* ★ [인쇄 모양] 제목·소개 문장만 쪽 맨 아래에 남았다(곽은제·성윤준 등) — 제목·소개·첫 영역 상자를 한 덩어리로 */}
+                    <div style={{ pageBreakInside: "avoid", breakInside: "avoid" }}>
+                    {/* 커리큘럼 헤더 */}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, paddingBottom: 6, borderBottom: `1.5px solid ${meta.accent}`, pageBreakAfter: "avoid", breakAfter: "avoid" }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: meta.deep }}>● {src === "기타" ? "기타 목표" : `${meta.label} 평가`}</span>
+                      <span style={{ fontSize: 10, fontWeight: 500, color: meta.deep, opacity: 0.8 }}>{items.length}개 목표 · {Object.keys(grouped).length}개 영역</span>
                     </div>
+                    {/* ★ [정밀화] 커리큘럼 단위 설명 단락 — 자동 생성 + 이름 자동 치환 */}
+                    <div style={{ fontSize: 12, lineHeight: 1.75, color: "#333", marginBottom: 10, padding: "0 4px" }}>
+                      {personalizeText(generateCurriculumDescription(src, items, goals), childName)}
+                    </div>
+                    {/* 영역별 작은 카드들 — 첫 상자는 제목과 한 덩어리 */}
+                    {_ents.length > 0 && _card(_ents[0])}
+                    </div>
+                    {_ents.length > 1 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+                      {_ents.slice(1).map(_card)}
+                    </div>
+                    )}
+                    </>);
+                    })()}
                   </div>
                 );
               });
@@ -20181,11 +20193,8 @@ cleanedHTML + '\n' +
             {/* 종결보고서: 영역별 평균 라인 차트 (큰 그림) */}
             {isFinalMode ? (
               goals && goals.length > 0 && (
-                <PrintSection num={nextSn()} title="영역별 완료 현황">
-                  <div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>
-                    ※ 종결 시점에 각 영역에서 숙달한 목표 수와 진행 상황을 한눈에 보여 줍니다.
-                  </div>
-                  <DomainCompletionSection goals={goals} skipTaskIds={lateStartTaskIds(goals, reportPeriodEnd, true)} />{/* ★ [5차 2번] · 시작 안 한 단계 뺌(요약과 같은 개수) */}
+                <PrintSection num={nextSn()} title="영역별 완료 현황" allowSplit /* ★ [인쇄 모양] 통째로 다음 쪽으로 넘어가 앞 쪽이 반 넘게 비었다(조영훈) */>
+                  <DomainCompletionSection lead={<div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>※ 종결 시점에 각 영역에서 숙달한 목표 수와 진행 상황을 한눈에 보여 줍니다.</div>} goals={goals} skipTaskIds={lateStartTaskIds(goals, reportPeriodEnd, true)} />{/* ★ [5차 2번] · 시작 안 한 단계 뺌(요약과 같은 개수) */}
                 </PrintSection>
               )
             ) : (
@@ -20521,7 +20530,7 @@ cleanedHTML + '\n' +
               const behaviorClean = stripMarker(info.finalBehaviorChange);
               if (!behaviorClean) return null;
               return (
-                <PrintSection num={nextSn()} title="도전적 행동 변화">
+                <PrintSection num={nextSn()} title="도전적 행동 변화" accent /* ★ [인쇄 모양] 옆 칸(종합 평가 등)과 같은 분홍 제목 */>
                   <div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>
                     ※ 치료를 시작할 때부터 종결할 때까지의 행동 변화입니다.
                   </div>
@@ -28569,7 +28578,7 @@ function GrowthLineChart({ goals, dates, getTimeline, memoDots = null, picks = n
   const labelIdx = new Set();
   let _prevX = Infinity;
   for (let k = pts.length - 1; k >= 0; k--) {
-    if (_prevX - pts[k].x >= MIN_GAP) { labelIdx.add(k); _prevX = pts[k].x; }
+    if (_prevX - pts[k].x >= MIN_GAP) { labelIdx.add(k); _prevX = pts[k].x - (k === pts.length - 1 ? 14 : 0); }   // ★ [인쇄 모양] 끝 점 숫자는 왼쪽으로 뻗어 바로 앞 숫자와 겹쳤다(송지환 67%·69%)
   }
   // ★ [실제 아동 검토 3 · 원장님 승인 미리보기] 첫 점 숫자는 늘 보이게 — 핵심 요약의 '처음 %'가 그래프에서 숨었다(정지안 15%)
   //    첫 점과 너무 가까운 다른 숫자를 대신 뺀다(마지막 점은 그대로)
@@ -28860,7 +28869,7 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
         return (cs || []).some(c => c.x >= x0 - 5 && c.x <= x1 + 5 && c.y >= sp.y - LH - 13 && c.y <= sp.y + 8);
       };
       const sp = spots.find(one => !blocked(one)) || spots[1];
-      return <text x={sp.x} y={sp.y} fontSize="8.5" fill="#3D7A0F" textAnchor={sp.anchor} fontWeight="800">숙달 80%</text>;
+      return <text x={sp.x} y={sp.y} fontSize="8.5" fill="#3D7A0F" textAnchor={sp.anchor} fontWeight="800" stroke="#fff" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">숙달 80%</text>;
     };
 
     if (points.length === 1) {
@@ -28901,7 +28910,6 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
       <svg className="dashboard-bigchart" width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: "block", margin: "0 auto", width: `${W}px`, height: `${H}px`, maxWidth: "100%" }}>
         {grid}
         <line x1={padL} y1={y80} x2={W - padR} y2={y80} stroke="#3D7A0F" strokeWidth="1.2" strokeDasharray="4,3" opacity="0.85" />
-        {MasteryLabel(coords)}
         {/* 단계별 선 */}
         {Object.entries(stageGroups).map(([key, grp]) => {
           if (grp.pts.length === 0) return null;
@@ -28949,22 +28957,27 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
           return (
             <g key={"pt" + i}>
               <circle cx={c.x} cy={c.y} r={isLast ? 3.8 : 2.6} fill={col} stroke={isLast ? "#fff" : "none"} strokeWidth={isLast ? 1.5 : 0} />
+              {coords.length <= 3 && <text x={c.x} y={c.y - 8} fontSize="9" fill={col} textAnchor={i === 0 ? "start" : isLast ? "end" : "middle"} fontWeight="700" stroke="#fff" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">{c.value}%</text>}{/* ★ [인쇄 모양] 점 2~3개 카드엔 숫자가 없어 글 속 %를 찾을 수 없었다 */}
               {showDate && <text x={c.x} y={H - padBottom + 14} fontSize="7.5" fill="#888" textAnchor="middle">{shortDate(c.date)}</text>}
             </g>
           );
           });
         })()}
+        {MasteryLabel(coords)}{/* ★ [인쇄 모양] 선을 다 그린 뒤 맨 위에 — 선이 글씨를 덮었다 */}
         {/* list 경계선 + L1/L2/L3 라벨 — ★ [9] 단계가 1개뿐이면 그리지 않는다 */}
-        {listBoundaries && listBoundaries.length > 1 && listBoundaries.map((b, i) => {
+        {listBoundaries && listBoundaries.length > 1 && (() => { let _lastLx = -Infinity; return listBoundaries.map((b, i) => {
           const x = coords[b.atIndex] ? coords[b.atIndex].x : padL;
           const nearRight = x > W - padR - 16;
           const isFirst = i === 0;
+          const _lx = isFirst ? padL + 2 : x;
+          const _showLbl = _lx - _lastLx >= 22;   // ★ [인쇄 모양] 'L14L15L16'처럼 붙어 읽을 수 없었다 — 가까우면 글자 생략
+          if (_showLbl) _lastLx = _lx;
           return (
             <g key={"lb" + i}>
               {i > 0 && (
                 <line x1={x} y1={padTop} x2={x} y2={H - padBottom} stroke="#bbb" strokeWidth="1" strokeDasharray="3,2" opacity="0.7" />
               )}
-              <text
+              {_showLbl && <text
                 x={isFirst ? padL + 2 : (nearRight ? x - 2 : x + 2)}
                 y={padTop - 7}
                 fontSize="8.5"
@@ -28972,10 +28985,10 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
                 fontWeight="700"
                 textAnchor={isFirst ? "start" : (nearRight ? "end" : "start")}>
                 {b.listLabel}
-              </text>
+              </text>}
             </g>
           );
-        })}
+        }); })()}
         {/* ★ [101-1] 담당 치료사 변경 표식 — 날짜 줄 아래 빈 자리에 작은 삼각형만.
             세로선은 단계(L1/L2) 경계선과 모양이 같아 헷갈리므로 쓰지 않는다.
             x축이 날짜가 아니라 회기 순서라, 변경일 직전 회기와 직후 회기의 가운데에 둔다. */}
@@ -29215,7 +29228,7 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
   );
 }
 
-function DomainCompletionSection({ goals, skipTaskIds = null }) {   // ★ [5차 2번] 표지와 같게 종료일 뒤 시작 단계는 세지 않는다
+function DomainCompletionSection({ goals, skipTaskIds = null, lead = null }) {   // ★ [5차 2번] 표지와 같게 종료일 뒤 시작 단계는 세지 않는다
   if (!goals || goals.length === 0) return null;
 
   const byDomain = {};
@@ -29269,33 +29282,7 @@ function DomainCompletionSection({ goals, skipTaskIds = null }) {   // ★ [5차
   const pausedAll = domains.reduce((s, [, d]) => s + d.paused, 0);
   const upcomingAll = domains.reduce((s, [, d]) => s + (d.upcoming || 0), 0);
 
-  return (
-    <div>
-      {/* 전체 요약 */}
-      <div style={{
-        background: "#f5f7f0",
-        border: "1px solid #d4e5ba",
-        borderLeft: "4px solid #5a8c1f",
-        borderRadius: 6,
-        padding: "10px 14px",
-        marginBottom: 12,
-        fontSize: 11,
-        color: "#3d6014"
-      }}>
-        <div style={{ fontWeight: 600, marginBottom: 4 }}>
-          📊 전체 종결 시점 — {domains.length}개 영역, {masteredAll === 0 ? <>총 {totalAll}개 목표 · 숙달한 목표 없음</> : masteredAll === totalAll ? <>총 {totalAll}개 목표 <span style={{ color: "#3a6014", fontSize: 13 }}>모두 숙달</span></> : <>총 {totalAll}개 목표 중 <span style={{ color: "#3a6014", fontSize: 13 }}>{masteredAll}개 숙달</span></>}
-          {pausedAll > 0 && <span style={{ color: "#a87108", marginLeft: 6 }}> · {pausedAll}개 중단</span>}
-          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 6 }}> · {upcomingAll}개 미실시</span>}   {/* ★ [전체 검토 5번] 종결에서 '진행 예정'은 앞으로 할 일처럼 읽혔다(원장님: 미실시) */}
-        </div>
-        <div style={{ fontSize: 10, color: "#5a8c1f" }}>
-          숙달 비율: {Math.round((masteredAll / totalAll) * 100)}%
-          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 8 }}>※ 미실시: 계획했으나 종결 전까지 시작하지 않은 목표</span>}{/* ★ [실제 아동 검토] '미실시' 뜻 안내 */}
-        </div>
-      </div>
-
-      {/* 영역별 막대 */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {domains.map(([dom, d]) => {
+  const _domRow = ([dom, d]) => {
           const masterPct = (d.mastered / d.total) * 100;
           const ongoingPct = (d.ongoing / d.total) * 100;
           const pausedPct = (d.paused / d.total) * 100;
@@ -29380,8 +29367,41 @@ function DomainCompletionSection({ goals, skipTaskIds = null }) {   // ★ [5차
               </div>
             </div>
           );
-        })}
+  };
+  return (
+    <div>
+      {/* ★ [인쇄 모양] 요약 상자만 앞 쪽에 남고 막대는 모두 다음 쪽으로 갔다(강라희) — 요약과 첫 영역을 한 덩어리로 */}
+      <div style={{ pageBreakInside: "avoid", breakInside: "avoid" }}>
+      {lead}{/* 안내 문장도 같은 덩어리 — 제목과 안내만 쪽 아래에 남았다(강라희) */}
+      {/* 전체 요약 */}
+      <div style={{
+        background: "#f5f7f0",
+        border: "1px solid #d4e5ba",
+        borderLeft: "4px solid #5a8c1f",
+        borderRadius: 6,
+        padding: "10px 14px",
+        marginBottom: 12,
+        fontSize: 11,
+        color: "#3d6014"
+      }}>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>
+          📊 전체 종결 시점 — {domains.length}개 영역, {masteredAll === 0 ? <>총 {totalAll}개 목표 · 숙달한 목표 없음</> : masteredAll === totalAll ? <>총 {totalAll}개 목표 <span style={{ color: "#3a6014", fontSize: 13 }}>모두 숙달</span></> : <>총 {totalAll}개 목표 중 <span style={{ color: "#3a6014", fontSize: 13 }}>{masteredAll}개 숙달</span></>}
+          {pausedAll > 0 && <span style={{ color: "#a87108", marginLeft: 6 }}> · {pausedAll}개 중단</span>}
+          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 6 }}> · {upcomingAll}개 미실시</span>}   {/* ★ [전체 검토 5번] 종결에서 '진행 예정'은 앞으로 할 일처럼 읽혔다(원장님: 미실시) */}
+        </div>
+        <div style={{ fontSize: 10, color: "#5a8c1f" }}>
+          숙달 비율: {Math.round((masteredAll / totalAll) * 100)}%
+          {upcomingAll > 0 && <span style={{ color: "#7A736A", marginLeft: 8 }}>※ 미실시: 계획했으나 종결 전까지 시작하지 않은 목표</span>}{/* ★ [실제 아동 검토] '미실시' 뜻 안내 */}
+        </div>
       </div>
+
+      {domains.length > 0 && _domRow(domains[0])}
+      </div>
+      {domains.length > 1 && (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
+        {domains.slice(1).map(_domRow)}
+      </div>
+      )}
 
     </div>
   );
