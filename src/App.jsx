@@ -1651,7 +1651,9 @@ function hasFinalConsonant(word) {
 function withParticle(word, withFinal, withoutFinal) {
   if (!word) return withoutFinal;
   // ★ [괄호 조사] "촉구 용암(prompt fading)를"처럼 뒤 괄호 속 영어로 조사를 골랐다 — 괄호 앞 낱말로 고른다.
-  const base = String(word).replace(/\s*\([^()]*\)\s*$/, "") || String(word);
+  // ★ [r22] '단어-그림 매칭 (10개)'은 → 괄호 속이 '10개'처럼 수+단위면 소리 내어 읽으므로 괄호까지 보고 고른다(는/를)
+  const _w = String(word);
+  const base = /\(\s*\d+\s*[가-힣]{0,2}\s*\)\s*$/.test(_w) ? _w.replace(/\)\s*$/, "").replace(/\s+$/, "") : (_w.replace(/\s*\([^()]*\)\s*$/, "") || _w);
   return hasFinalConsonant(base) ? withFinal : withoutFinal;
 }
 const josa은는 = (w) => withParticle(w, "은", "는");
@@ -1890,7 +1892,8 @@ function buildSummary(stosForReport, info, finalMode = false, chartVals = null) 
   //    → "본 보고 기간에 이헌이의 평균 정반응률은 25%에서 68%로 올랐습니다. 진행한 7개 단기 목표 가운데 4개가 기준에 도달하였으며, 1개는 …"
   const _P = finalMode ? "치료 기간에" : "본 보고 기간에";
   const _pausedList = stosForReport.filter(s => s.status === "중단");
-  const _doneSent = `진행한 ${total}개 단기 목표 가운데 ${done}개가 기준에 도달하였${pausedCnt > 0 ? `으며, ${pausedTailText(_pausedList, finalMode)}` : "습니다"}.`;
+  // ★ [r22] 아직 시작하지 않은 목표까지 '진행한 N개'로 셌다(김유찬 40개 중 2개 미시작)
+  const _doneSent = `진행한 ${startedCnt > 0 ? startedCnt : total}개 단기 목표 가운데 ${done}개가 기준에 도달하였${pausedCnt > 0 ? `으며, ${pausedTailText(_pausedList, finalMode)}` : "습니다"}.`;
   const _rate = (verb) => `${_P} ${fn}의 평균 정반응률${finalMode ? "(바르게 해낸 비율)" : ""}은 ${firstAvg}%에서 ${lastAvg}%로 ${verb}.`;
   if (total === 0) {
     return `${finalMode ? "치료 기간에는" : "본 보고 기간에는"} ${fn}의 평가가 진행되었습니다.`;
@@ -4330,6 +4333,13 @@ function domainMatchKey(name) {
   if (!s) return "";
   return s.replace(/영역$/, "") || s;  // '영역'만 입력한 경우엔 원문을 남긴다
 }
+// ★ [r22] 영역 이름 끝 '영역'을 뗄 때 다른 영역 이름과 같아지면(신준우 '학습영역'·'학습') 떼지 않는다
+function shortDomName(domain, allDomains) {
+  const full = cleanDomainKey(domain);
+  const st = full.replace(/\s*영역$/, "");
+  if (st !== full && (allDomains || []).some(o => { const k = cleanDomainKey(o); return k !== full && k === st; })) return full;
+  return st;
+}
 function findSimilarDomains(input, existingDomains) {
   const raw = String(input || "").trim();
   const key = domainMatchKey(raw);
@@ -5579,7 +5589,9 @@ function isIepReinforcerScreenGoal(g) {
 
 function generateCurriculumDescription(source, items, allGoals) {
   if (!items || items.length === 0) return "";
-  const domains = [...new Set(items.map(g => iepGoalArea(g) || g.domain).filter(Boolean))];
+  const _dc0 = {}; items.forEach(g => { const k = iepGoalArea(g) || g.domain; if (k) _dc0[k] = (_dc0[k] || 0) + 1; });
+  // ★ [r22] 영역 이름 목록을 목표가 많은 영역부터 — 앞쪽 몇 개만 적힐 때 가장 많은 영역이 빠졌다
+  const domains = [...new Set(items.map(g => iepGoalArea(g) || g.domain).filter(Boolean))].sort((a, b) => (_dc0[b] || 0) - (_dc0[a] || 0));
   const domainCount = domains.length;
   const goalCount = items.length;
 
@@ -18987,22 +18999,38 @@ function VbmappGrid({ goals }) {
 //    60-5는 '영역별 완료 현황' 카드만 봐서 이 섹션엔 안 닿았다.
 //    ▸로 시작하는 줄에 breakAfter: avoid를 걸어 바로 뒤 문단과 붙여 둔다.
 //    (문단 자체를 묶지 않으므로 긴 본문은 그대로 다음 장으로 흘러간다.)
-function markedLines(text, keyPrefix) {
-  return String(text || "").split("\n").map((line, i) => {
-    const isHeading = line.trim().startsWith("▸");
+// ★ [r22 인쇄] 글 칸을 이어서 흐르게 바꾼 뒤 '▸ 소제목'이나 "…다음과 같습니다." 같은 머리 문장이 쪽 끝에 혼자 남았다(김유찬·서강준·신준우 등)
+//    머리 문장(과 그 뒤 빈 줄)은 다음 줄과 같은 쪽에 남게 한다. mode: "pre" = 예전 pre-line 모양 그대로, "p6" = 예전 줄마다 <p 6px> 모양 그대로
+function markedLines(text, keyPrefix, mode) {
+  const lines = String(text || "").split("\n");
+  const isHead = (l) => l.trim().startsWith("▸");
+  const nextNon = (i) => { for (let k = i + 1; k < lines.length; k++) if (lines[k].trim()) return lines[k]; return ""; };
+  const isLead = (l, i) => {
+    const t = l.trim(); if (!t || !nextNon(i)) return false;
+    if (/^\[[^\]]{1,12}\]$/.test(t) || /(다음과 같습니다|아래와 같습니다)[.:]?$/.test(t) || /:$/.test(t)) return true;   // '[주의사항]'·"…다음과 같습니다."는 뒤 줄이 무엇이든 붙인다(김우빈·황시온)
+    return /(드립니다|보였습니다|강점입니다|같습니다)[.:]?$/.test(t) && isHead(nextNon(i));
+  };
+  let prevGlue = false;
+  return lines.map((line, i) => {
+    const blank = line.trim() === "";
+    const glue = isHead(line) || isLead(line, i) || (blank && prevGlue);
+    if (!blank) prevGlue = isHead(line) || isLead(line, i);
+    const margin = mode === "pre" ? 0 : mode === "p6" ? "0 0 6px 0" : (blank ? "4px 0" : "0 0 6px 0");
+    const Tag = mode === "pre" ? "div" : "p";   // 인쇄 CSS의 'p 나누지 않기'가 긴 문단까지 통째로 넘겨 앞 쪽이 비었다 — pre 모양은 div로
     return (
-      <p
+      <Tag
         key={`${keyPrefix}-${i}`}
         style={{
-          margin: line.trim() === "" ? "4px 0" : "0 0 6px 0",
-          breakAfter: isHeading ? "avoid" : "auto",
-          pageBreakAfter: isHeading ? "avoid" : "auto",
-          breakInside: "avoid",
-          pageBreakInside: "avoid",
+          margin,
+          breakAfter: glue ? "avoid" : "auto",
+          pageBreakAfter: glue ? "avoid" : "auto",
+          breakInside: mode === "pre" ? "auto" : "avoid",   // 긴 문단은 예전처럼 쪽 사이에서 나뉠 수 있게
+          pageBreakInside: mode === "pre" ? "auto" : "avoid",
+          orphans: 2, widows: 2,
         }}
       >
-        {line || "\u00A0"}
-      </p>
+        {mode === "p6" ? line : (line || "\u00A0")}
+      </Tag>
     );
   });
 }
@@ -19213,6 +19241,7 @@ function PrintView({ memoPicks = null, lateNotes = null, info, goals: goalsProp,
 '/* ★ 섹션 블록 통째 묶기 — 검정 제목이 외롭게 페이지 끝에 남지 않게 */\n' +
 '.print-section-block{page-break-inside:avoid!important;break-inside:avoid!important}\n' +
 '.print-section-block.allow-split{page-break-inside:auto!important;break-inside:auto!important}\n' +
+'.print-section-block.allow-split .print-section-accent-body,.print-section-block.allow-split table{page-break-inside:auto!important;break-inside:auto!important}\n' +
 '.print-section-block .print-section-title{page-break-after:avoid!important;break-after:avoid!important}\n' +
 'p,div{word-break:keep-all;overflow-wrap:break-word}\n' +
 '/* 푸터 — 핑크 박스 */\n' +
@@ -19552,9 +19581,7 @@ cleanedHTML + '\n' +
           return (
             <PrintSection num={nextSn()} title="의뢰 사유" accent>
               <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333" }}>
-                {personalize(referralClean).split("\n").map((line, i) => (
-                  <p key={i} style={{ margin: "0 0 6px 0" }}>{line}</p>
-                ))}
+                {markedLines(personalize(referralClean), "referralClean", "p6")}
               </div>
             </PrintSection>
           );
@@ -19629,7 +19656,7 @@ cleanedHTML + '\n' +
         {/* 6 표준 카테고리 — 치료사가 직접 입력한 관찰 기록 표시 */}
         {isIepMode && (
           <div className={["eyeContact","requesting","following","attention","imitation","selfCare"].some(k => String((info.iepObservations || {})[k] || "").trim()) ? undefined : "no-print"}>{/* ★ [실제 아동 검토] 관찰 기록이 없으면 제목만 인쇄됐다(고규리) — 화면에는 안내를 남기고 인쇄에서는 칸째 뺀다 */}
-          <PrintSection num={nextSn()} title="평가 결과 및 현행 수준 (초기 관찰 기반)">
+          <PrintSection num={nextSn()} title="평가 결과 및 현행 수준 (초기 관찰 기반)" allowSplit /* ★ [인쇄 3번] 앞 커리큘럼 쪽이 비었다(황시온) */>
             {(() => {
               const obs = info.iepObservations || {};
               const categories = [
@@ -19957,9 +19984,7 @@ cleanedHTML + '\n' +
           return (
             <PrintSection num={nextSn()} title="보호자 협력 방안" accent>
               <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333" }}>
-                {personalize(collabClean).split("\n").map((line, i) => (
-                  <p key={i} style={{ margin: "0 0 6px 0" }}>{line}</p>
-                ))}
+                {markedLines(personalize(collabClean), "collabClean", "p6")}
               </div>
             </PrintSection>
           );
@@ -19987,9 +20012,7 @@ cleanedHTML + '\n' +
           return (
             <PrintSection num={nextSn()} title="향후 지원 계획" accent>
               <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333" }}>
-                {personalize(recsClean).split("\n").map((line, i) => (
-                  <p key={i} style={{ margin: "0 0 6px 0" }}>{line}</p>
-                ))}
+                {markedLines(personalize(recsClean), "recsClean", "p6")}
               </div>
             </PrintSection>
           );
@@ -20430,7 +20453,7 @@ cleanedHTML + '\n' +
                 return (
                   <PrintSection num={nextSn()} title="종합 현황" accent>
                     <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333", whiteSpace: "pre-line" }}>
-                      {personalize(overviewClean)}
+                      {markedLines(personalize(overviewClean), "overviewClean", "pre")}
                     </div>
                   </PrintSection>
                 );
@@ -20439,7 +20462,7 @@ cleanedHTML + '\n' +
                 return (
                   <PrintSection num={nextSn()} title="총괄 요약 및 권고사항" accent>
                     <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333", whiteSpace: "pre-line" }}>
-                      {personalize(summaryClean)}
+                      {markedLines(personalize(summaryClean), "summaryClean", "pre")}
                     </div>
                   </PrintSection>
                 );
@@ -20503,7 +20526,7 @@ cleanedHTML + '\n' +
               return (
                 <PrintSection num={nextSn()} title="치료사 종합 소견" accent>
                   <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333", whiteSpace: "pre-line" }}>
-                    {personalize(growthClean)}
+                    {markedLines(personalize(growthClean), "growthClean", "pre")}
                   </div>
                 </PrintSection>
               );
@@ -20590,7 +20613,7 @@ cleanedHTML + '\n' +
                   return (
                     <PrintSection num={nextSn()} title="가정에서 함께 하기" accent>
                       <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333", whiteSpace: "pre-line" }}>
-                        {personalize(homeCoop)}
+                        {markedLines(personalize(homeCoop), "homeCoop", "pre")}
                       </div>
                     </PrintSection>
                   );
@@ -20599,7 +20622,7 @@ cleanedHTML + '\n' +
                   return (
                     <PrintSection num={nextSn()} title="일반화 계획 및 가정 협력 방안" accent>
                       <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333", whiteSpace: "pre-line" }}>
-                        {personalize(fallback)}
+                        {markedLines(personalize(fallback), "fallback", "pre")}
                       </div>
                     </PrintSection>
                   );
@@ -20629,7 +20652,7 @@ cleanedHTML + '\n' +
                 return (
                   <PrintSection num={nextSn()} title="다음 목표" accent>
                     <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333", whiteSpace: "pre-line" }}>
-                      {personalize(nextGoal)}
+                      {markedLines(personalize(nextGoal), "nextGoal", "pre")}
                     </div>
                   </PrintSection>
                 );
@@ -20638,7 +20661,7 @@ cleanedHTML + '\n' +
                 return (
                   <PrintSection num={nextSn()} title="다음 목표 제안" accent>
                     <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#333", whiteSpace: "pre-line" }}>
-                      {personalize(fallback)}
+                      {markedLines(personalize(fallback), "fallback", "pre")}
                     </div>
                   </PrintSection>
                 );
@@ -20768,7 +20791,7 @@ cleanedHTML + '\n' +
                       {isSupervisor && <div style={{ fontSize: 9, color: "#888", marginTop: 2, fontWeight: 400 }}>BCBA 1-21-55036</div>}
                     </td>
                     <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "30%", color: "#ddd", height: 48, fontSize: 10 }}>(인)</td>
-                    <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "25%", color: "#666", fontSize: 10 }}>{(() => { const _d = isIepMode ? info.evalEnd : isFinalMode ? (info.finalEndDate || shownPeriodEnd) : shownPeriodEnd; return _d ? dotDate(_d) : todayDot; })()}</td>{/* ★ [실제 아동 검토] 원장님 결정 — 인쇄한 날이 아니라 보고서 날짜(IEP 평가 종료일 · 종결일 · 보고 종료일) */}
+                    <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "25%", color: "#666", fontSize: 10 }}>{(() => { const _d = isIepMode ? (info.evalEnd || info.evalStart) : isFinalMode ? (info.finalEndDate || shownPeriodEnd) : shownPeriodEnd; return _d ? dotDate(_d) : todayDot; })()}</td>{/* ★ [실제 아동 검토] 원장님 결정 — 인쇄한 날이 아니라 보고서 날짜(IEP 평가 종료일 · 종결일 · 보고 종료일) */}
                   </tr>
                 ))}
               </tbody>
@@ -20807,7 +20830,7 @@ cleanedHTML + '\n' +
                       {isSupervisor && <div style={{ fontSize: 9, color: "#888", marginTop: 2, fontWeight: 400 }}>BCBA 1-21-55036</div>}
                     </td>
                     <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "30%", color: "#ddd", height: 48, fontSize: 10 }}>(인)</td>
-                    <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "25%", color: "#666", fontSize: 10 }}>{(() => { const _d = isIepMode ? info.evalEnd : isFinalMode ? (info.finalEndDate || shownPeriodEnd) : shownPeriodEnd; return _d ? dotDate(_d) : todayDot; })()}</td>{/* ★ [실제 아동 검토] 원장님 결정 — 인쇄한 날이 아니라 보고서 날짜(IEP 평가 종료일 · 종결일 · 보고 종료일) */}
+                    <td style={{ padding: "10px 12px", border: "1px solid #e8d0d6", textAlign: "center", width: "25%", color: "#666", fontSize: 10 }}>{(() => { const _d = isIepMode ? (info.evalEnd || info.evalStart) : isFinalMode ? (info.finalEndDate || shownPeriodEnd) : shownPeriodEnd; return _d ? dotDate(_d) : todayDot; })()}</td>{/* ★ [실제 아동 검토] 원장님 결정 — 인쇄한 날이 아니라 보고서 날짜(IEP 평가 종료일 · 종결일 · 보고 종료일) */}
                   </tr>
                 ))}
               </tbody>
@@ -21025,6 +21048,12 @@ cleanedHTML + '\n' +
             page-break-inside: auto !important;
             break-inside: auto !important;
           }
+          /* ★ [인쇄 3번] 이어서 흐르는 칸은 안쪽 글 상자·표도 나눌 수 있게(줄·행 단위로) */
+          .print-section-block.allow-split .print-section-accent-body,
+          .print-section-block.allow-split table {
+            page-break-inside: auto !important;
+            break-inside: auto !important;
+          }
           /* 제목 + 표 첫 행이 떨어지지 않게 */
           .print-section-title + div table tbody tr:first-child {
             page-break-before: avoid !important;
@@ -21190,11 +21219,11 @@ function PrintSection({ num, title, children, boxed, accent, allowSplit }) {
   }
   if (accent) {
     return (
-      <div className="print-section-accent print-section-block" style={{ borderTop: "1px solid #f0e0e5", paddingTop: 14, marginTop: 14 }}>
+      <div className="print-section-accent print-section-block allow-split" style={{ borderTop: "1px solid #f0e0e5", paddingTop: 14, marginTop: 14 }}>{/* ★ [인쇄 3번] 글 칸이 통째로 다음 장으로 넘어가 앞 장 절반이 비었다 — 이어서 흐르게(제목은 첫 줄과 붙임) */}
         <div className="print-section-accent-title print-section-title" style={{ fontSize: 13, fontWeight: 600, color: PKD, marginBottom: 8, pageBreakAfter: "avoid", breakAfter: "avoid" }}>
           {title}
         </div>
-        <div className="print-section-accent-body" style={{ background: "#fdf8f9", borderRadius: 8, padding: "18px 22px", fontSize: 13, lineHeight: 1.85, whiteSpace: "pre-wrap", pageBreakBefore: "avoid", breakBefore: "avoid" }}>
+        <div className="print-section-accent-body" style={{ background: "#fdf8f9", borderRadius: 8, padding: "18px 22px", fontSize: 13, lineHeight: 1.85, whiteSpace: "pre-wrap", pageBreakBefore: "avoid", breakBefore: "avoid", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone", orphans: 3, widows: 3 }}>
           {children}
         </div>
       </div>
@@ -23454,7 +23483,10 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       const k = goalKeyOf(s0);
       if (!by[k] || String(s0.points[0].date) > String(by[k].points[0].date)) by[k] = s0;
     });
-    return Object.entries(by).map(([k, s0]) => {
+    // ★ [r22] 6월에 기록이 끝난 목표가 12월 보고서에서 '많이 오른 목표'로 나왔다(황시온) — 전체 마지막 기록보다 8주 넘게 앞서 끝난 단계는 '최근'으로 보지 않는다
+    const _lastAll = prog.reduce((m, s0) => (s0.points || []).reduce((mm, p) => (p && p.date && String(p.date) > mm ? String(p.date) : mm), m), "");
+    const _cut = (() => { try { const t = new Date(_lastAll.slice(0, 10)).getTime(); return _lastAll && !isNaN(t) ? new Date(t - 56 * 86400000).toISOString().slice(0, 10) : ""; } catch (e) { return ""; } })();
+    return Object.entries(by).filter(([, s0]) => !_cut || String(s0.points[s0.points.length - 1].date).slice(0, 10) >= _cut).map(([k, s0]) => {
       const v = s0.points.map(p => p.value), n = compareEdgeSize(v.length);
       const a = Math.round(v.slice(0, n).reduce((x, y) => x + y, 0) / n), b = Math.round(v.slice(-n).reduce((x, y) => x + y, 0) / n);
       return { key: k, s: s0, name: fullTaskName(s0.goalName || "") || String(s0.name || "").trim(), a, b, d: b - a, n: v.length };   // ★ [실제 아동 검토] 카드 제목(목표 이름)으로 — 단계 이름(학습 내용)은 '100원 / 500원'처럼 무엇인지 알 수 없었다
@@ -23851,16 +23883,20 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     // ★ [2차 13번] 집중 지도 기준을 막대 범례와 같은 60% 미만으로(원장님 결정) — 숫자로 적는 쪽도 같은 경계에서 나눈다
     const named = sorted.filter(d => d.avg >= 60).map(d => `${cleanDomainKey(d.domain)}(${d.avg}%)`);
     const _lowSorted = sorted.filter(d => d.avg < 60).sort((a, b) => a.avg - b.avg || String(a.domain).localeCompare(String(b.domain)));   // ★ 다음 목표 칸과 같은 정렬
-    const lowNames = _lowSorted.map(d => `'${cleanDomainKey(d.domain).replace(/\s*영역$/, "")}'`);   // ★ [실제 아동 검토] 이름 끝 '영역'은 떼고 뒤에 한 번만   // ★ 다음 목표 칸과 같은 순서(낮은 영역부터)
+    const _allDomNm = domAvgs.map(d => d.domain);
+    const lowNames = _lowSorted.slice(0, 3).map(d => `'${shortDomName(d.domain, _allDomNm)}'`);   // ★ [r22] 8개 영역을 늘어놓았다(한세찬) — 가장 낮은 셋까지   // ★ [실제 아동 검토] 이름 끝 '영역'은 떼고 뒤에 한 번만   // ★ 다음 목표 칸과 같은 순서(낮은 영역부터)
     const parts = [];
     // ★ [실제 아동 검토 4] 60%대까지 10개 영역을 '높은 영역'으로 늘어놓았다(신예준) — 80% 이상만, 많으면 다섯까지
     { const _hi = sorted.filter(d => d.avg >= 80).map(d => `${cleanDomainKey(d.domain)}(${d.avg}%)`);
       if (_hi.length > 0) parts.push(`최근 정반응률이 80% 이상인 영역은 ${_hi.slice(0, 5).join(", ")}${_hi.length > 5 ? ` 등 ${_hi.length}개 영역` : ""}입니다.`);
-      else if (named.length > 0) parts.push(`최근 정반응률이 비교적 높은 영역은 ${named.slice(0, 5).join(", ")}${named.length > 5 ? ` 등 ${named.length}개 영역` : ""}입니다.`); }   // ★ [전체 검토] '청자 93%입니다'가 어색했다   // ★ [문장 4차]
+      else if (named.length > 0 && sorted.length > 3 && named.length <= sorted.length / 2) parts.push(`최근 정반응률이 비교적 높은 영역은 ${named.slice(0, 5).join(", ")}${named.length > 5 ? ` 등 ${named.length}개 영역` : ""}입니다.`); }   // ★ [전체 검토] '청자 93%입니다'가 어색했다   // ★ [문장 4차]
     if (lowNames.length > 0) {
       // ★ [2차 13번] 기준을 60%로 올리며 '인지 및 언어 영역'처럼 이름이 '영역'으로 끝나는 영역이 들어와 "영역' 영역은"이 생겼다 — 다음 목표 문장(1차 15-④)과 같이 덧붙이지 않는다
       const _lowLast = cleanDomainKey(_lowSorted[_lowSorted.length - 1].domain);
-      parts.push(`${lowNames.join(", ")}${" 영역은"} 아직 정반응률이 낮아 집중 지도가 필요합니다.`);   // ★ [문장 4차]   // ★ [보고서 2차] '영역은 … 영역입니다' 
+      const _lowEndsYeok = /영역'$/.test(lowNames[lowNames.length - 1]);   // ★ [r22] '학습영역'처럼 이름에 '영역'이 남으면 " 영역"을 붙이지 않는다
+      parts.push(_lowSorted.length > 3
+        ? `정반응률이 가장 낮은 ${lowNames.join(", ")}${_lowEndsYeok ? "을" : " 영역을"} 비롯해 ${_lowSorted.length}개 영역은 아직 집중 지도가 필요합니다.`
+        : `${lowNames.join(", ")}${_lowEndsYeok ? "은" : " 영역은"} 아직 정반응률이 낮아 집중 지도가 필요합니다.`);   // ★ [문장 4차]   // ★ [보고서 2차] '영역은 … 영역입니다' 
     }
     if (parts.length > 0) sec1Parts.push(parts.join(" "));
   }
@@ -23934,6 +23970,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const _trendNames = {};
     _bValid.forEach(b => { if (TREND_TEXT[b.trend]) (_trendNames[b.trend] = _trendNames[b.trend] || []).push(b.name.trim()); });
     const _trendSeen = {};
+    const _bodySeen = {};
     _bValid.forEach(b => {
       const nm = b.name.trim();
       // ★ [기타 기능] '기타'를 고르고 직접 쓴 내용(funcOther)이 있으면 "기타" 대신 그 내용을 쓴다.
@@ -23972,7 +24009,14 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
           : seg.map((x, i) => (i === seg.length - 1 ? x.end : x.mid)).join(", ");
         if (!seg[0].plain && !fTxt && !(iv && iv.trim())) body = body.replace(/^지금은 /, "현재 ");   // ★ [중간 5차] "'떼쓰기'는 지금은" → "'떼쓰기'는 현재"
         // ★ [53 빈 기능] 기능을 비우고 중재만 고르면 "'…'의 NCR을 적용하고"가 됐다 — 이때는 "'…'에는"
-        bParts.push(`'${nm}'${seg[0].plain ? josa은는(nm) : (!fTxt && iv && iv.trim()) ? "에는" : !fTxt ? josa은는(nm) : "의"} ${body}.`);   // ★ [중간 5차] 기능 없이 강도만 있으면 "'떼쓰기'의 지금은"이 됐다   // ★ [문장 4차] 쉬운 문장으로 시작하면 "'○○'는 주로 …"
+        const _pk = seg[0].plain ? "은는" : (!fTxt && iv && iv.trim()) ? "에는" : !fTxt ? "은는" : "의";
+        const _mkB = (names) => { const _l = names[names.length - 1]; const _q = names.length === 2 ? `'${names[0]}'${josa과와(names[0])} '${names[1]}'` : names.map(x => `'${x}'`).join(", ");
+          return `${_q}${_pk === "은는" ? josa은는(_l) : _pk} ${body}.`; };
+        // ★ [r22] 기능·중재·강도가 모두 같은 행동 둘이 같은 문장으로 두 번 나왔다(서강준) — 이름을 묶어 한 번만
+        const _bk = `${_pk}|${body}`;
+        if (_bValid.length >= 2 && _bodySeen[_bk]) { const _o = _bodySeen[_bk]; _o.names.push(nm); sec1Parts[_o.at] = _mkB(_o.names); return; }
+        if (_bValid.length >= 2) _bodySeen[_bk] = { at: sec1Parts.length, names: [nm] };
+        bParts.push(_mkB([nm]));
       } else {
         bParts.push(`'${nm}' 행동에 대한 중재를 진행하고 있습니다.`);
       }
@@ -24021,22 +24065,49 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
   // ★ [중간 5차 가] 목표별 한 줄 현황 — 영역 이름만 있고 목표별 숫자는 그래프 카드에만 있었다
   // ★ 강점 칸·주요 변화 칸이 이미 숫자로 적은 목표(향상 상위 3개)는 여기서 다시 적지 않는다 — 같은 숫자가 두 번 나갔다(이헌 '사물 맨드').
   const _strCited = new Set((finalMode || new Set(stos.flatMap(s0 => (s0.points || []).map(p => p.date))).size < COMPARE_EDGE_N) ? [] : interimStageGrowthList(stos).slice(0, 3).map(x => x.key));   // ★ [실제 아동 검토 4] 기록이 적으면 강점 칸이 목표를 들지 않는다 — 가장 많이 오른 목표가 빠졌다(김연우)
-  const _actRest = _activeStages.filter(x => !_strCited.has(x.key));
+  // ★ [r22] 같은 목표가 '많이 오른 목표'와 '오른 폭이 가장 작습니다/오른 폭도 작아'에 함께 나왔다(신준우 곱하기, 김도겸, 신예환)
+  //    실제로 글에 나가는 목표만 뺀다 — 소견의 '가장 덜 오른' 목표(아래 소견과 같은 계산)와 다음 목표의 정체 목표(글에 나가는 1~2개).
+  //    또 소견이 '가장 작다'고 한 목표보다 덜 오른 목표는 '많이 오른' 목록에 넣지 않는다.
+  const _wEarly = (() => {
+    const _fl0 = _activeStages.filter(x => x.n >= 6).sort((x, y) => y.d - x.d);
+    const _b0 = _fl0[0] && _fl0[0].d >= 15 ? _fl0[0] : null;
+    const w = _fl0.length >= 2 && _b0 && _fl0[_fl0.length - 1].d <= _b0.d - 10 ? _fl0[_fl0.length - 1] : null;
+    return w && !(_fl0.length === 2 && w.d >= 5) ? w : null;   // 두 목표뿐이고 둘 다 오르면 'A가 B보다 더' — 가장 작다고 하지 않는다
+  })();
+  const _stallPrinted = (() => {
+    const st = buildGoalSeries(stos)
+      .filter(g => g.quotable && g.hasProgress && belowCriterionRun(g.series) >= 8)
+      .filter(g => { const run = g.series.slice(-belowCriterionRun(g.series)); const n = Math.min(3, Math.floor(run.length / 2)) || 1;
+        const a = run.slice(0, n).reduce((x, y) => x + y, 0) / n, b = run.slice(-n).reduce((x, y) => x + y, 0) / n; return b - a < 15; })
+      .sort((a, b) => belowCriterionRun(b.series) - belowCriterionRun(a.series));
+    // 다음 목표 칸과 같게: O·X 정체 목표가 있으면 % 목표는 1개, 없으면 2개까지
+    const _pctK = new Set((stos || []).filter(x => x && !x.isOX && (x.points || []).length > 0).map(x => goalKeyOf(x)));
+    const _oxG = {};
+    (stos || []).forEach(x => { if (!x || !x.isOX || x.status !== "진행중" || _pctK.has(goalKeyOf(x))) return; const k = goalKeyOf(x); if (!k) return;
+      if ((x.points || []).length > 0) (_oxG[k] = _oxG[k] || { sts: [], byDate: {} }).sts.push(x); });
+    Object.values(_oxG).forEach(o => { const span = o.sts.map(x => { const d = (x.points || []).map(pt => String(pt.date || "")).filter(Boolean).sort(); return { x, a: d[0] || "", z: d[d.length - 1] || "" }; });
+      span.forEach(t => { if (span.some(u => u !== t && u.a > t.z)) return; (t.x.points || []).forEach(pt => { if (pt && pt.date) o.byDate[pt.date] = Math.max(o.byDate[pt.date] || 0, pt.value); }); }); });
+    const _oxAny = Object.values(_oxG).some(o => { const v = Object.values(o.byDate); return v.length >= 8 && v.filter(z => z >= 100).length / v.length < 0.5; });
+    return new Set(st.slice(0, _oxAny ? 1 : 2).map(g => g.key));
+  })();
+  const _actRest0 = _activeStages.filter(x => !_strCited.has(x.key));
+  const _actRest = _actRest0.filter(x => !_stallPrinted.has(x.key) && !(_wEarly && (x.key === _wEarly.key || x.d <= _wEarly.d)));
+  const _cutSome = _actRest.length < _actRest0.length;
   const _gaDoms = new Set();   // 종합 현황에 목표별 숫자로 나온 영역 — 소견에서 같은 숫자를 되풀이하지 않게
-  if (!finalMode && _actRest.length > 0) {
+  if (!finalMode && _actRest.length > 0 && !(_cutSome && _actRest.every(x => x.d < 5))) {   // ★ [r22] 몇 개를 빼고 남은 목표가 모두 그대로면 '많이 오른 목표'라 쓸 것이 없다
     // ★ [실제 아동 검토 4] '많이 오른 순서'에 0%→0%·70%→70%가 끼었다(신예준) — 목표가 많으면 오른 목표만
-    const _upOnly = _actRest.length > 4 && _actRest.some(x => x.d >= 5);
+    const _upOnly = (_actRest0.length > 4 || _cutSome) && _actRest.some(x => x.d >= 5);   // ★ [r22] 몇 개를 뺐으면 내려간 목표가 '오른 목표' 사이에 끼지 않게(서강준)
     const L = [..._actRest].filter(x => !_upOnly || x.d >= 5).sort((x, y) => y.d - x.d).slice(0, 4);
     L.forEach(x => _gaDoms.add(cleanDomainKey(x.s.domain || "")));
     const items = L.map((x, i) => `${qName(x.name)}${josa은는(x.name)} ${i === 0 ? "처음 " : ""}${x.a}%에서 ${i === 0 ? "최근 " : ""}${x.b}%`);
-    const _ex = _actRest.length < _activeStages.length;
+    const _ex = _activeStages.some(x => _strCited.has(x.key));   // ★ [r22] 강점 칸에 이미 적은 목표가 빠졌을 때만(정체·가장 덜 오른 목표를 뺀 것은 따지지 않는다)
     const lead = _ex
-      ? (_actRest.length > 4 ? `그 밖에 정반응률로 기록하는 진행 중인 ${_actRest.length}개 목표 가운데 많이 오른 ${["", "한", "두", "세", "네"][L.length] || L.length} 목표를 보면, ` : "")
-      : (_actRest.length > 4 ? `정반응률로 기록하는 진행 중인 ${_actRest.length}개 목표 가운데 많이 오른 ${["", "한", "두", "세", "네"][L.length] || L.length} 목표를 보면, ` : "진행 중인 목표별로 보면 ");   // ★ [실제 아동 검토 4] "5개 목표"라 하고 4개만 적었다(이태경)   // ★ [실제 아동 검토 3] O·X 목표는 빼고 센 수라 카드 수(14개)와 달라 보였다(송지환)
+      ? (_actRest.length > 4 || _cutSome ? `정반응률이 많이 오른 목표를 보면, ` : "")   // ★ [r22] '그 밖에 … N개 목표 가운데'는 무엇을 뺐는지 알 수 없었다(배유민은 앞 문장도 없이 '그 밖에'로 시작)
+      : (_actRest.length > 4 || _cutSome ? `정반응률이 많이 오른 목표를 보면, ` : "진행 중인 목표별로 보면 ");   // ★ [실제 아동 검토 4] "5개 목표"라 하고 4개만 적었다(이태경)   // ★ [실제 아동 검토 3] O·X 목표는 빼고 센 수라 카드 수(14개)와 달라 보였다(송지환)
     const allUp = L.every(x => x.d >= 5), noneUp = L.every(x => x.d < 5);
     const cntW = ["", "", "두", "세", "네"][L.length] || "";
     const _few = new Set(stos.flatMap(s0 => (s0.points || []).map(p => p.date))).size < COMPARE_EDGE_N;   // ★ [실제 아동 검토 4] 2회기 기록에 '오르고 있습니다'는 흐름처럼 읽혔다(임은하)
-    const tail = _few ? "였습니다." : allUp ? (L.length === 1 || _actRest.length > 4 ? "로 오르고 있습니다." : `로, ${cntW} 목표 모두 오르고 있습니다.`) : noneUp ? "로, 아직 큰 변화는 없습니다." : "입니다.";
+    const tail = _few ? "였습니다." : allUp ? (L.length === 1 || _actRest.length > 4 || _cutSome ? "로 오르고 있습니다." : `로, ${cntW} 목표 모두 오르고 있습니다.`) : noneUp ? "로, 아직 큰 변화는 없습니다." : "입니다.";
     const _same1 = L.length === 1 && L[0].a === L[0].b;   // "처음 40%에서 최근 40%로" 대신
     sec1Parts.splice(_advAt, 0, _same1 ? `${lead}${qName(L[0].name)}${josa은는(L[0].name)} 처음과 최근 모두 ${L[0].a}%로, 아직 큰 변화는 없습니다.` : `${lead}${items.join(", ")}${tail}`);   // ★ 행동 문장 사이에 끼지 않게 도달 문장 바로 뒤로(단계 문장은 나중에 그 앞에 들어간다)
   }
@@ -24064,7 +24135,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
         : listAdvance.steps === 1 ? `${qName(listAdvance.exemplar)} 목표가 다음 단계로 올라갔습니다.` : `${qName(listAdvance.exemplar)} 목표는 이번 기간에 ${(["", "한", "두", "세", "네", "다섯"][listAdvance.steps] || listAdvance.steps)} 단계 올라갔습니다.`)
       : listAdvance.steps <= listAdvance.goals
         ? `${qName(listAdvance.exemplar)} 등 ${listAdvance.goals}개 목표가 다음 단계로 올라갔습니다.`   // ★ [문장 4차]
-        : `${qName(listAdvance.exemplar)} 등 ${listAdvance.goals}개 목표에서 다음 단계로 넘어간 횟수는 모두 ${listAdvance.steps}번입니다.`);   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+        : `${qName(listAdvance.exemplar)} 등 ${listAdvance.goals}개 목표에서 기준에 도달해 다음 단계로 넘어간 횟수는 모두 ${listAdvance.steps}번입니다.`);   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
   } else if (lastAvg > 0) {
     // ★ [실제 아동 검토 4] 이 칸의 평균은 핵심 요약과 다른 계산이라 숫자가 어긋났다(태경 18개·81% ↔ 16개·85%, 은하 2회기에 '평균 100%') — 숫자 없이
     const _nS0 = new Set(stos.flatMap(s0 => (s0.points || []).map(p => p.date))).size;
@@ -24075,7 +24146,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     } else if (lastAvg >= 80) {
       sec1Parts.push(done.length > 0 ? `진행 중인 목표도 최근 정반응률이 높은 편입니다.` : `진행 중인 목표의 최근 정반응률은 대체로 높은 편입니다.`);
     } else if (lastAvg >= 60) {
-      sec1Parts.push(`진행 중인 목표는 ${stratLead}단계적으로 지도하고 있습니다.`);
+      if (stratLead) sec1Parts.push(`진행 중인 목표는 ${stratLead}단계적으로 지도하고 있습니다.`);   // ★ [r22] 전략이 없으면 뜻 없는 채움 문장이라 뺀다
     } else {
       if (finalMode) {
         sec1Parts.push(`${fn}의 학습 출발점과 기초 수준을 확인하는 과정을 거쳐, ${stratLead}단계적으로 중재를 진행하였습니다.`);
@@ -24084,7 +24155,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
         const _nSess = new Set(stos.flatMap(s0 => (s0.points || []).map(p => p.date))).size;
         sec1Parts.push(_nSess < 6
           ? `지금은 ${fn}의 학습 출발점을 확인하고 기초선을 잡는 단계입니다.${stratLead ? ` ${stratLead}단계적으로 진행하고 있습니다.` : ""}`   // ★ [실제 아동 검토 4] 뜻 없는 "단계적으로 진행하고 있습니다" 반복
-          : `진행 중인 목표는 ${stratLead}단계적으로 지도하고 있습니다.`);   // ★ [중간 5차] 이 칸만 다른 계산의 평균을 적어 핵심 요약 숫자와 어긋났다
+          : stratLead ? `진행 중인 목표는 ${stratLead}단계적으로 지도하고 있습니다.` : "");   // ★ [중간 5차] 이 칸만 다른 계산의 평균을 적어 핵심 요약 숫자와 어긋났다
       }
     }
   } else {
@@ -24122,7 +24193,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     }
   }
 
-  let sec1Text = sec1Parts.join(" ");
+  let sec1Text = sec1Parts.filter(Boolean).join(" ");
   if (finalMode) {
     // ★ [종결보고서] 진행 중(중간보고서) 어투를 종결 시점 과거형으로 변환.
     //    종결보고서는 치료가 끝난 시점에 작성하므로 "~하고 있습니다"가 아니라 "~했습니다"가 자연스러움.
@@ -24243,7 +24314,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     if (_b && _w && _fl.length === 2) sec2Parts.push(_w.d < 5   // ★ 두 목표뿐이면 '가장' 대신 견주어 쓴다
       ? `진행 중인 두 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 뚜렷하게 오르고 있고, ${qName(_w.name)}${josa은는(_w.name)} 아직 큰 변화 없이 비슷한 수준입니다.`
       : `진행 중인 두 목표 가운데 ${qName(_b.name)}${josa이가(_b.name)} ${qName(_w.name)}보다 더 뚜렷하게 오르고 있습니다.`);
-    else if (_b && _w) sec2Parts.push(`진행 중인 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 오르는 흐름이 가장 뚜렷하고, ${qName(_w.name)}${josa은는(_w.name)} ${_w.d < 5 ? "큰 변화 없이 비슷한 수준입니다" : "오른 폭이 가장 작습니다"}.`);
+    else if (_b && _w) sec2Parts.push(`진행 중인 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 오르는 흐름이 가장 뚜렷하고, ${qName(_w.name)}${josa은는(_w.name)} ${_w.d < 5 ? "큰 변화 없이 비슷한 수준입니다" : "오른 폭이 비교적 작습니다"}.`);
     else if (_b && _fl.length >= 3 && _b.d >= _fl[1].d + 5) sec2Parts.push(`진행 중인 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 오르는 흐름이 가장 뚜렷합니다.`);
   }
 
@@ -24285,6 +24356,13 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       : `${_attnAgg.map(x => `'${x}'`).join("·")}${josa은는(_attnAgg[_attnAgg.length - 1])} 관심을 끌려는 이유도 있어, 막을 때는 혼내거나 달래지 마시고 짧고 차분하게 제지해 주세요. ${fn}${josa이가(fn)} 적절하게 관심을 요청할 때는 바로 반응해 주세요.`;
     // ★ [9차 9번] 강화 스케줄이 고정비율·고정간격·가변간격이면 "새로 배우는 표현은 처음에는 매번"을 획득 안내 대신 스케줄 문장 끝에 한 번만 적는다(스케줄 문장과 부딪히지 않게). 가변비율은 이미 예외가 있어 그대로.
     const _excInSched = ["fr", "fi", "vi"].includes(reinfType);
+    // ★ [r22] 기능이 같은 행동이 둘이면 같은 안내가 두 번 나갔다(황시온·김예린 — 탈출 '작게 나눠 끝낸 뒤 쉬기') — 행동 이름을 묶어 한 번만
+    const _grp = {};
+    let _sibEsc = null;
+    const _grpPush = (func, bn, mk) => {
+      if (_grp[func]) { _grp[func].names.push(bn); return; }
+      const ph = { __grp: func }; _grp[func] = { names: [bn], mk, ph }; cautions.push(ph);
+    };
     cautionBehaviors.forEach(b => {
       const bn = (b.name || "").trim();
       // ★ [행동 행동] 행동 이름이 '…행동'으로 끝나면 "'손을 꼬집는 행동' 행동을"처럼 겹쳤다.
@@ -24316,14 +24394,16 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
         if (!_isAggB) {
           if (bf.includes("escape") && !_sibEscDone) {
             _sibEscDone = true;
-            cautions.push(`안전을 확보한 뒤에는 ${bnAct}이 나왔다고 하던 일을 바로 그만두게 하시기보다, 과제를 아주 작게 나눠 조금이라도 마친 다음 쉬게 해 주시는 편이 좋습니다. 바로 그만두게 하시면 그 행동으로 하기 싫은 일을 피할 수 있다고 배우게 됩니다.`);
+            _sibEsc = { name: bn, ph: null };
+            cautions.push(_sibEsc.ph = `안전을 확보한 뒤에는 ${bnAct}이 나왔다고 하던 일을 바로 그만두게 하시기보다, 과제를 아주 작게 나눠 조금이라도 마친 다음 쉬게 해 주시는 편이 좋습니다. 바로 그만두게 하시면 그 행동으로 하기 싫은 일을 피할 수 있다고 배우게 됩니다.`);
           }
           return;
         }
         // ★ [9차 6번] 안전 문장 다음의 첫 기능별 안내(기능이 무엇이든)에는 "진정되어 안전해진 뒤에는"을 넣어, 막은 뒤 흥분이 가라앉기 전에 바로 과제를 내미는 것으로 읽히지 않게 한다(한 번만).
         const _calm = (form = "는") => { if (_aggCalmDone) return ""; _aggCalmDone = true; return `진정되어 안전해진 뒤에${form} `; };
         if (bf.includes("escape")) {
-          cautions.push(`${fn}${josa이가(fn)} ${bnAct}을 할 때 과제를 바로 중단하시면 그 행동으로 과제를 피할 수 있다고 배우게 되어 더 자주 하게 됩니다. ${_calm()}과제를 더 작게 나눠 조금이라도 끝낸 다음, "다 했어, 잘했어"라고 짧게 칭찬하시고 쉬게 해 주시면 됩니다.`);
+          const _cpre = _grp.escapeAgg ? "" : _calm();
+          _grpPush("escapeAgg", bn, (bnAct) => `${fn}${josa이가(fn)} ${bnAct}을 할 때 과제를 바로 중단하시면 그 행동으로 과제를 피할 수 있다고 배우게 되어 더 자주 하게 됩니다. ${_cpre}과제를 더 작게 나눠 조금이라도 끝낸 다음, "다 했어, 잘했어"라고 짧게 칭찬하시고 쉬게 해 주시면 됩니다.`);
         }
         // ★ [9차 2번] 원장님 결정: 공격 행동에서 빼는 것은 관심 끌기의 "시선과 말을 줄이시고"(무시) 부분뿐 — 나머지(적절하게 관심을 요청할 때 바로 반응) 대체 행동 강화 부분은 남긴다.
         // ★ [9차 7번] 원장님 결정: 공격 행동의 관심 끌기 문장은 "바로 반응(혼내기, 달래기, 시선 주기)하시면 …"을 빼고(1번 '바로 막아'와 헷갈림), 막는 방법과 대체 행동 반응만 적는다.
@@ -24334,7 +24414,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
         }
         if (bf.includes("access")) {
           // ★ [9차 5번] 대체 표현은 새로 배우는 것이라 처음에는 매번 들어주도록 덧붙인다(뒤의 VR·FI 등 강화 스케줄 문장 "매번 강화하지 마시고"와 헷갈리지 않게).
-          cautions.push(`${fn}${josa이가(fn)} 원하는 것을 얻으려고 ${bnAct}을 할 때 그것을 들어주시면 그 행동이 의사소통 수단으로 학습됩니다. ${_calm()}적절한 표현(가리키기, 사인, 그림 카드, 단어 등)을 사용할 때 바로 원하는 것을 주시면 됩니다.${_excInSched ? "" : " 새로 배우는 표현이라 처음에는 나올 때마다 들어주시는 편이 좋습니다."}`);   // ★ [9차 9번] 스케줄 문장에 예외를 적을 때는 여기서 빼서 두 번 말하지 않게
+          cautions.push(`${fn}${josa이가(fn)} 원하는 것을 얻으려고 ${bnAct}을 할 때 그것을 들어주시면 그 행동이 의사소통 수단으로 학습됩니다. ${_calm()}적절한 표현(가리키기, 사인, 그림 카드, 단어 등)을 사용할 때 바로 원하는 것을 주시면 됩니다. 다만 들어주실 수 없는 요구라면 언제 할 수 있는지 그림이나 말로 알려 주시면 됩니다.${_excInSched ? "" : " 새로 배우는 표현이라 처음에는 나올 때마다 들어주시는 편이 좋습니다."}`);   // ★ [9차 9번] 스케줄 문장에 예외를 적을 때는 여기서 빼서 두 번 말하지 않게
           if (_excInSched) _newExprToSched = true;
         }
         // ★ [9차 2번] 기능을 고르지 않았을 때는 "중립적으로 대해 주세요"(무시 계열)만 빼고 나머지는 남긴다.
@@ -24344,27 +24424,39 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
         return;
       }
       if (bf.includes("escape")) {
-        cautions.push(`${fn}${josa이가(fn)} ${bnAct}을 할 때 과제를 바로 중단하시면 그 행동으로 과제를 피할 수 있다고 배우게 되어 더 자주 하게 됩니다. 과제를 더 작게 나눠 조금이라도 끝낸 다음, "다 했어, 잘했어"라고 짧게 칭찬하시고 쉬게 해 주시면 됩니다.`);
+        _grpPush("escape", bn, (bnAct) => `${fn}${josa이가(fn)} ${bnAct}을 할 때 과제를 바로 중단하시면 그 행동으로 과제를 피할 수 있다고 배우게 되어 더 자주 하게 됩니다. 과제를 더 작게 나눠 조금이라도 끝낸 다음, "다 했어, 잘했어"라고 짧게 칭찬하시고 쉬게 해 주시면 됩니다.`);
       }
       if (bf.includes("attention")) {
-        cautions.push(`${fn}${josa이가(fn)} ${bnAct}을 할 때 바로 반응(혼내기, 달래기, 시선 주기)하시면 관심을 끌려고 그 행동을 더 하게 됩니다. 안전한 상황이라면 그 행동에는 시선과 말을 줄이시고, 적절한 방법(이름 부르기, 손 들기, 어깨 두드리기 등)으로 관심을 요청할 때 바로 반응해 주세요.`);
+        _grpPush("attention", bn, (bnAct) => `${fn}${josa이가(fn)} ${bnAct}을 할 때 바로 반응(혼내기, 달래기, 시선 주기)하시면 관심을 끌려고 그 행동을 더 하게 됩니다. 안전한 상황이라면 그 행동에는 시선과 말을 줄이시고, 적절한 방법(이름 부르기, 손 들기, 어깨 두드리기 등)으로 관심을 요청할 때 바로 반응해 주세요.`);
       }
       if (bf.includes("sensory")) {
         // ★ [50-3] 뒷문장의 예시가 템플릿 그대로라 실제 행동과 어긋났다.
         //    ('장난감 위아래로 흔들기'인데 "손으로 두드리는 행동이면…"이 붙었다)
         //    행동별로 다른 감각을 채워야 하므로, 예시를 특정하지 않고 원리와 상담 안내로 바꾼다.
-        cautions.push(`${bnAct}이 ${/자기자극/.test(bn) ? "감각을 얻으려고 나타날 때는" : "자기자극(감각) 기능일 때는"} 못 하게 막는 것보다 같은 감각을 채워 줄 수 있는 대체 활동을 주는 것이 효과적입니다. '${bn}'${josa이가(bn)} 어떤 감각을 채워 주는지(만지는 감각, 흔들리는 감각, 몸을 누르는 감각 등)에 따라 맞는 활동이 달라지므로, 일과 중에 넣을 대체 활동은 담당 치료사와 함께 정해 주세요.`);
+        _grpPush("sensory", bn, (bnAct, names) => `${bnAct}이 ${names.length === 1 && /자기자극/.test(bn) ? "감각을 얻으려고 나타날 때는" : "자기자극(감각) 기능일 때는"} 못 하게 막는 것보다 같은 감각을 채워 줄 수 있는 대체 활동을 주는 것이 효과적입니다. ${names.length === 1 ? `'${bn}'${josa이가(bn)} 어떤 감각을` : "행동마다 어떤 감각을"} 채워 주는지(만지는 감각, 흔들리는 감각, 몸을 누르는 감각 등)에 따라 맞는 활동이 달라지므로, 일과 중에 넣을 대체 활동은 담당 치료사와 함께 정해 주세요.`);   // ★ [r22] 감각 기능 행동 둘이면 같은 안내가 두 번(서강준)
       }
       if (bf.includes("access")) {
-        cautions.push(`${fn}${josa이가(fn)} 원하는 것을 얻으려고 ${bnAct}을 할 때 그것을 들어주시면 그 행동이 의사소통 수단으로 학습됩니다. 적절한 표현(가리키기, 사인, 그림 카드, 단어 등)을 사용할 때 바로 원하는 것을 주시면 됩니다.`);
+        _grpPush("access", bn, (bnAct) => `${fn}${josa이가(fn)} 원하는 것을 얻으려고 ${bnAct}을 할 때 그것을 들어주시면 그 행동이 의사소통 수단으로 학습됩니다. 적절한 표현(가리키기, 사인, 그림 카드, 단어 등)을 사용할 때 바로 원하는 것을 주시면 됩니다. 다만 들어주실 수 없는 요구라면 언제 할 수 있는지 그림이나 말로 알려 주시면 됩니다.`);
       }
       // ★ [버그수정] 기존엔 funcs.length === 0 일 때만 기본 문장이 나가서,
       //    기능을 '기타'로만 고르면 그 행동에 대한 안내가 한 줄도 없었다.
       const hasKnownFunc = ["escape", "attention", "sensory", "access"].some(k => bf.includes(k));
       if (!hasKnownFunc) {
-        cautions.push(`${fn}${josa이가(fn)} ${bnAct}을 할 때 바로 반응(들어주기, 혼내기, 달래기)하시면 의도와 다르게 그 행동이 오히려 더 자주 나올 수 있습니다. 적절한 표현이 나올 때만 반응하시고, ${bnAct}에는 크게 반응하지 마시고 담담하게 대해 주세요.`);
+        _grpPush("none", bn, (bnAct) => `${fn}${josa이가(fn)} ${bnAct}을 할 때 바로 반응(들어주기, 혼내기, 달래기)하시면 의도와 다르게 그 행동이 오히려 더 자주 나올 수 있습니다. 적절한 표현이 나올 때만 반응하시고, ${bnAct}에는 크게 반응하지 마시고 담담하게 대해 주세요.`);
       }
     });
+    // ★ [r22] 자해(회피) 덧붙임 줄과 다른 행동의 회피 안내가 거의 같은 말로 두 번 나갔다(황시온·김예린) — 회피 안내 한 줄로 묶는다
+    { const _eg = _grp.escapeAgg || _grp.escape;
+      if (_sibEsc && _eg) { const at = cautions.indexOf(_sibEsc.ph); if (at >= 0) cautions.splice(at, 1); _eg.names.unshift(_sibEsc.name);
+        if (_eg === _grp.escape) { const _m0 = _eg.mk; _eg.mk = (a, n) => _m0(a, n).replace(". 과제를 더 작게", ". 안전을 확보한 뒤에는 과제를 더 작게"); } } }   // 자해 행동이 들어가면 '안전 확보 뒤'를 남긴다
+    Object.values(_grp).forEach(g => {
+      const _ln = g.names[g.names.length - 1];
+      const _act = g.names.length === 1
+        ? (/행동$/.test(_ln.replace(/\s*\([^()]*\)\s*$/, "")) ? `'${_ln}'` : `'${_ln}' 행동`)
+        : g.names.map(n => `'${n}'`).join("·") + (/행동$/.test(_ln.replace(/\s*\([^()]*\)\s*$/, "")) ? "" : " 행동");
+      const at = cautions.indexOf(g.ph); if (at >= 0) cautions[at] = g.mk(_act, g.names);
+    });
+
   } else {
     cautions.push(`칭찬이나 보상은 ${fn}${josa이가(fn)} 바른 행동을 한 직후(3초 이내)에 주셔야 효과적입니다. 늦으면 무엇 때문에 칭찬받았는지 ${fn}${josa이가(fn)} 알기 어렵습니다.`);   // ★ [문장 3차] 보호자가 읽기 쉽게
   }
@@ -24435,13 +24527,14 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     .filter(d => active.some(s0 => cleanDomainKey(s0.domain) === cleanDomainKey(d.domain)))   // ★ [문장 3차] 모두 중단된 영역은 빼기
     .sort((a, b) => a.avg - b.avg || String(a.domain).localeCompare(String(b.domain)));   // ★ 종합 현황의 '집중 지도가 필요' 영역과 같게(3개로 자르면 하나가 빠졌다)
   if (lowDomains.length > 0) {
-    const txt = lowDomains.map(d => `'${cleanDomainKey(d.domain).replace(/\s*영역$/, "")}'`).join(", ");   // ★ [실제 아동 검토] "'인지 및 언어 영역', '학습능력' 영역" — 이름 끝 '영역'은 떼고 한 번만
+    const txt = lowDomains.slice(0, 3).map(d => `'${shortDomName(d.domain, (domAvgs || []).map(x => x.domain))}'`).join(", ");   // ★ [r22] 가장 낮은 셋까지 · 이름 겹침 방지   // ★ [실제 아동 검토] "'인지 및 언어 영역', '학습능력' 영역" — 이름 끝 '영역'은 떼고 한 번만
     // ★ [15-④ 영역 영역] 이름이 이미 '영역'으로 끝나면 "영역"을 덧붙이지 않는다
     const _lastNm = cleanDomainKey(lowDomains[lowDomains.length - 1].domain);
-    const _tail = " 영역을";
+    const _txtEndsYeok = /영역'$/.test(txt);
+    const _tail = lowDomains.length > 3 ? ` 등 정반응률이 낮은 ${lowDomains.length}개 영역을` : _txtEndsYeok ? "을" : " 영역을";
     const _allLow = lowDomains.length >= 2 && new Set(active.map(s0 => cleanDomainKey(s0.domain))).size === lowDomains.length;
     sentences.push(_allLow
-      ? `다음 보고 기간에도 ${txt} 영역을 집중 지도하겠습니다.`   // ★ 영역이 모두 낮으면 '어느 영역을 집중'이 정보가 없다
+      ? `다음 보고 기간에도 ${txt}${lowDomains.length > 3 ? ` 등 ${lowDomains.length}개 영역을` : _txtEndsYeok ? "을" : " 영역을"} 집중 지도하겠습니다.`   // ★ 영역이 모두 낮으면 '어느 영역을 집중'이 정보가 없다
       : `다음 보고 기간에는 ${txt}${_tail} 집중 지도하겠습니다.`);
   }
 
@@ -24513,14 +24606,24 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       if (!s || !s.isOX || s.status !== "진행중") return;
       if (_pctGoalKeys.has(goalKeyOf(s))) return;
       const k = goalKeyOf(s); if (!k) return;
-      const o = (_oxByGoal[k] = _oxByGoal[k] || { nm: fullTaskName(s.goalName || s.name), byDate: {} });
-      (s.points || []).forEach(p => { if (p && p.date) o.byDate[p.date] = Math.max(o.byDate[p.date] || 0, p.value); });
+      // ★ [r22] 이미 넘어간 앞 단계 기록까지 섞어 "최근 N회기 중 O가 M회"로 셌다(이지안) — 지금 단계(가장 늦게 시작한 단계)만 센다
+      const o = (_oxByGoal[k] = _oxByGoal[k] || { nm: fullTaskName(s.goalName || s.name), byDate: {}, sts: [], dropped: false });
+      if ((s.points || []).length > 0) o.sts.push(s);
+    });
+    // ★ [r22] 앞 단계 기록이 다음 단계가 시작되기 전에 끝났으면 넘어간 단계로 보고 뺀다. 같은 날짜에 함께 기록하는 단계(주하민 TEACCH)는 모두 센다
+    Object.values(_oxByGoal).forEach(o => {
+      const span = o.sts.map(x => { const d = (x.points || []).map(pt => String(pt.date || "")).filter(Boolean).sort(); return { x, a: d[0] || "", z: d[d.length - 1] || "" }; });
+      span.forEach(t => {
+        if (span.some(u => u !== t && u.a > t.z)) { o.dropped = true; return; }
+        (t.x.points || []).forEach(p => { if (p && p.date) o.byDate[p.date] = Math.max(o.byDate[p.date] || 0, p.value); });
+      });
     });
     Object.entries(_oxByGoal).forEach(([_ok, o]) => {
       const vals = Object.values(o.byDate);
       const n = vals.length, oc = vals.filter(v => v >= 100).length;
       if (n >= STALL_MIN && oc / n < 0.5) {
-        _oxItems.push({ key: _ok, size: n, nm: o.nm, end: `${qName(o.nm)}${josa은는(o.nm)} 최근 ${n}회기 중 O가 ${oc}회여서`, mid: `${qName(o.nm)}${josa은는(o.nm)} 최근 ${n}회기 중 O가 ${oc}회였고` });   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+        const _stW = o.dropped ? "지금 단계의 " : "최근 ";
+        _oxItems.push({ key: _ok, size: n, nm: o.nm, end: `${qName(o.nm)}${josa은는(o.nm)} ${_stW}${n}회기 중 O가 ${oc}회여서`, mid: `${qName(o.nm)}${josa은는(o.nm)} ${_stW}${n}회기 중 O가 ${oc}회였고` });   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
       }
     });
   }
@@ -24565,9 +24668,12 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
         sentences.push(`${_e}~${_l}에 잠시 중단한 ${_pausedGoalLbl.endsWith("항목") ? `${_pausedGoalLbl}은` : `목표 ${_pausedGoalLbl}는`} 마지막 중단일로부터 ${pr.weeksSincePause}주가 지났으므로, 다음 회기에 ${fn}의 현재 상태를 다시 확인하겠습니다.`);   // ★ [6차 13번] 바로 위 중단 칸의 "우선순위 조정 후 재개 여부를 검토할 예정"과 같은 말이 두 번 나오지 않게
       } else {
         // ★ [13 구어체] 됐 → 되었
-        const _pn = paused.length <= 2 ? [...new Set(paused.map(x => { const g = fullTaskName(x.goalName || ""), st = String(x.name || "").trim(); return g ? (st && st !== g && st.length <= 12 ? `${g}(${st})` : g) : st; }).filter(Boolean))] : [];   // ★ [실제 아동 검토 4] 단계 이름 '우'만 나왔다(이하율) — 목표 이름과 함께
+        // ★ [r22] 한 단계만 중단했는데 목표 전체를 중단한 것처럼 읽혔다(김예린 '가위로 자르기') — 단계 이름이 길면 "'목표'의 한 단계"
+        const _pn = paused.length <= 2 ? [...new Set(paused.map(x => { const g = fullTaskName(x.goalName || ""), st = String(x.name || "").trim();
+          const _goalOn = g && stos.some(y => y !== x && goalKeyOf(y) === goalKeyOf(x) && y.status !== "중단");
+          return g ? (st && st !== g && st.length <= 12 ? `${g}(${st})` : (_goalOn ? `${g}\u0000` : g)) : st; }).filter(Boolean))] : [];   // ★ [실제 아동 검토 4] 단계 이름 '우'만 나왔다(이하율) — 목표 이름과 함께
         sentences.push(_pn.length === paused.length && _pn.length > 0
-          ? `잠시 중단한 ${_pn.map(n => qName(n)).join("와 ")}${josa은는(_pn[_pn.length - 1])} 중단한 지 ${pr.weeksSincePause}주가 지났으므로, 다음 회기에 ${fn}의 현재 상태를 다시 확인하겠습니다.`
+          ? `잠시 중단한 ${_pn.map(n => n.endsWith("\u0000") ? `${qName(n.slice(0, -1))}의 한 단계` : qName(n)).join("와 ")}${_pn[_pn.length - 1].endsWith("\u0000") ? "는" : josa은는(_pn[_pn.length - 1])} 중단한 지 ${pr.weeksSincePause}주가 지났으므로, 다음 회기에 ${fn}의 현재 상태를 다시 확인하겠습니다.`
           : `잠시 중단한 ${_pausedGoalLbl.endsWith("항목") ? `${_pausedGoalLbl}은` : `목표 ${_pausedGoalLbl}는`} 중단한 지 ${pr.weeksSincePause}주가 지났으므로, 다음 회기에 ${fn}의 현재 상태를 다시 확인하겠습니다.`);   // ★ [문장 4차]   // ★ [6차 13번] 바로 위 중단 칸의 "우선순위 조정 후 재개 여부를 검토할 예정"과 같은 말이 두 번 나오지 않게
       }
     } else if (pauseRecommendation) {
@@ -28781,7 +28887,7 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
             const stageBadge = showStages && ln != null && ln !== prevLn;
             const col = oxStageColor(ln);
             return (
-              <React.Fragment key={i}>
+              <div key={i} style={{ display: "flex", gap: 5, alignItems: "flex-start" }}>{/* ★ [인쇄 3번] 단계 표시가 줄 끝에 혼자 남고 그 기록은 다음 줄로 넘어갔다 — 첫 칸과 묶는다 */}
                 {stageBadge && (
                   <div style={{
                     display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
@@ -28808,7 +28914,7 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
                   }}>{ok ? "O" : "X"}</div>
                   <span style={{ fontSize: 8.5, color: "#aaa" }}>{fmt(p.date)}</span>
                 </div>
-              </React.Fragment>
+              </div>
             );
           })}
         </div>
@@ -28866,7 +28972,9 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
         const x0 = sp.anchor === "end" ? sp.x - LW : sp.x;
         const x1 = x0 + LW;
         // 점 위 약 12px에 값 라벨(00%)이 붙으므로 위쪽을 넉넉히 잡는다.
-        return (cs || []).some(c => c.x >= x0 - 5 && c.x <= x1 + 5 && c.y >= sp.y - LH - 13 && c.y <= sp.y + 8);
+        // ★ [인쇄 3번] 점이 3개 이하인 카드는 점마다 % 글자가 붙는다 — 그 글자 자리까지 피한다(배유민 '장소' 70%)
+        const _few = (cs || []).length <= 3;
+        return (cs || []).some(c => c.x >= x0 - (_few ? 22 : 5) && c.x <= x1 + (_few ? 22 : 5) && c.y >= sp.y - LH - 13 && c.y <= sp.y + (_few ? 20 : 8));
       };
       const sp = spots.find(one => !blocked(one)) || spots[1];
       return <text x={sp.x} y={sp.y} fontSize="8.5" fill="#3D7A0F" textAnchor={sp.anchor} fontWeight="800" stroke="#fff" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">숙달 80%</text>;
@@ -28957,7 +29065,7 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
           return (
             <g key={"pt" + i}>
               <circle cx={c.x} cy={c.y} r={isLast ? 3.8 : 2.6} fill={col} stroke={isLast ? "#fff" : "none"} strokeWidth={isLast ? 1.5 : 0} />
-              {coords.length <= 3 && <text x={c.x} y={c.y - 8} fontSize="9" fill={col} textAnchor={i === 0 ? "start" : isLast ? "end" : "middle"} fontWeight="700" stroke="#fff" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">{c.value}%</text>}{/* ★ [인쇄 모양] 점 2~3개 카드엔 숫자가 없어 글 속 %를 찾을 수 없었다 */}
+              {coords.length <= 3 && <text x={c.x} y={c.y - 8 < padTop + 4 ? c.y + 13 : c.y - 8} fontSize="9" fill={col} textAnchor={i === 0 ? "start" : isLast ? "end" : "middle"} fontWeight="700" stroke="#fff" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">{c.value}%</text>}{/* ★ [인쇄 모양] 점 2~3개 카드엔 숫자가 없어 글 속 %를 찾을 수 없었다 */}
               {showDate && <text x={c.x} y={H - padBottom + 14} fontSize="7.5" fill="#888" textAnchor="middle">{shortDate(c.date)}</text>}
             </g>
           );
@@ -29117,7 +29225,7 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
                     <div key={si} className="dashboard-card" style={{ background: "#fff", border: "1px solid #E5E5E5", borderLeft: `5px solid ${meta.accent}`, borderRadius: 12, padding: "14px 16px", marginBottom: 10, ...cardBreakStyle }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 3 }}>
                         <div style={{ fontSize: 14, fontWeight: 700, color: "#222", lineHeight: 1.4, flex: 1 }}>
-                          {s.name}
+                          {String(s.name || "").replace(/(^|[\s(:])단\s+단계/g, "$1단-단계")/* ★ [r22] 본문·IEP는 '단-단계'인데 카드만 '단 단계'(서강준·황시온) */}
                         </div>
                         <span style={{ fontSize: 9, padding: "3px 10px", borderRadius: 10, background: statusColor, color: "#fff", fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>
                           {status}{isCompleted ? " 🎉" : ""}
