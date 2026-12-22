@@ -19007,7 +19007,8 @@ function markedLines(text, keyPrefix, mode) {
   const nextNon = (i) => { for (let k = i + 1; k < lines.length; k++) if (lines[k].trim()) return lines[k]; return ""; };
   const isLead = (l, i) => {
     const t = l.trim(); if (!t || !nextNon(i)) return false;
-    if (/^\[[^\]]{1,12}\]$/.test(t) || /(다음과 같습니다|아래와 같습니다)[.:]?$/.test(t) || /:$/.test(t)) return true;   // '[주의사항]'·"…다음과 같습니다."는 뒤 줄이 무엇이든 붙인다(김우빈·황시온)
+    if (/^\[[^\]]{1,12}\]$/.test(t) || /(다음과 같습니다|아래와 같습니다)[.:]?$/.test(t) || /:$/.test(t)) return true;
+    if (/(다음과 같이|아래와 같이|다음 사항)[^.]*니다\.$/.test(t) && isHead(nextNon(i))) return true;   // "…보호자와 다음과 같이 협력합니다."(김주현 IEP)   // '[주의사항]'·"…다음과 같습니다."는 뒤 줄이 무엇이든 붙인다(김우빈·황시온)
     return /(드립니다|보였습니다|강점입니다|같습니다)[.:]?$/.test(t) && isHead(nextNon(i));
   };
   let prevGlue = false;
