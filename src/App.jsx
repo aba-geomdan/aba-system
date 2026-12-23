@@ -1880,7 +1880,8 @@ function buildSummary(stosForReport, info, finalMode = false, chartVals = null) 
   // ★ [57-7] %를 못 쓰는 이유가 두 가지다 — 전부 O·X인 경우와,
   //    한 목표 안에 O·X 단계와 % 단계가 섞여 제외된 경우.
   //    후자에 "모든 목표가 O·X 방식"이라고 적으면 사실과 다르다.
-  const allOX = active.length > 0 && active.every(s => s.isOX);
+  const _actRec = active.filter(s => (s.points || []).length > 0);   // ★ [테스트 아동] 아직 기록이 없는 단계까지 'O·X가 아님'으로 셌다(오지우 — 기록은 모두 O·X인데 '섞여 있어')
+  const allOX = _actRec.length > 0 && _actRec.every(s => s.isOX);
   const noRateReason = tooFewSessions
     ? `아직 기록이 ${COMPARE_EDGE_N}회기가 되지 않아 평균 정반응률(바르게 해낸 비율)은 내지 않았습니다.`
     : allOX
@@ -2670,7 +2671,7 @@ function buildInterimStrengths(domAvgs, stos, info, periodStart) {   // ★ [2�
     const cntTxt = "최근 평균 ";
     strengths.push({
       title: `${dName} 영역의 안정적 수행`,
-      desc: `${dName} 영역은 ${cntTxt}${d0.avg}%로 숙달 기준(80%)에 도달해, ${fn}의 강점 영역으로 확인됩니다.`
+      desc: `${dName} 영역은 ${cntTxt}${d0.avg}%로 숙달 기준에 도달해, ${fn}의 강점 영역으로 확인됩니다.`   // ★ [숫자 줄이기] '(80%)'는 표지 설명과 겹친다
     });
   }
 
@@ -2682,7 +2683,7 @@ function buildInterimStrengths(domAvgs, stos, info, periodStart) {   // ★ [2�
   if (masteredCount >= 5) {
     strengths.push({
       title: "체계적인 학습 진행",
-      desc: `이번 보고 기간에 총 ${masteredCount}개 단기 목표가 기준에 도달해, ${fn}${이가(fn)} 학습 내용을 단계적으로 익혀 가고 있음을 보여 줍니다.`
+      desc: `이번 보고 기간에 여러 단기 목표가 차례로 기준에 도달해, ${fn}${이가(fn)} 학습 내용을 단계적으로 익혀 가고 있음을 보여 줍니다.`   // ★ [숫자 줄이기] 개수는 핵심 요약·종합 현황에 이미 있다
     });
   } else if (masteredCount >= 2) {
     strengths.push({
@@ -2701,9 +2702,18 @@ function buildInterimStrengths(domAvgs, stos, info, periodStart) {   // ★ [2�
     const _ev = withGrowth.slice(1, 3).map(x => x.done
       ? `${qName(x.fullName || x.name)}(${x.goalLeft ? `${x.lv ? `${x.lv} 단계` : "지금 단계"}: ` : x.multiStage ? "마지막 단계: " : ""}처음 ${x.first}%에서 ${x.last}%로 기준 도달)`   // ★ 이미 기준에 도달한 목표에 '최근'만 붙던 것
       : `${qName(x.fullName || x.name)}(${x.multiStage ? "지금 단계: " : ""}처음 ${x.first}%에서 최근 ${x.last}%)`).join(", ");   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+    // ★ [숫자 줄이기] 목표 이름만 적고, 숫자 대신 오른 정도를 말로(30%p 이상 '크게', 15%p 이상 '꾸준히')
+    const _g2 = withGrowth.slice(1, 3);
+    const _nm2 = _g2.map(x => qName(x.fullName || x.name)).join(", ");
+    const _allDone = _g2.every(x => x.done && !x.goalLeft), _noneDone = _g2.every(x => !x.done);   // 한 단계만 도달한 목표(goalLeft)는 '기준에 도달'로 쓰지 않는다(김예린)
+    const _minD = Math.min(..._g2.map(x => x.last - x.first));
+    const _stg = _noneDone && _g2.some(x => x.multiStage) ? "지금 단계에서 " : "";
     strengths.push({
       title: "여러 목표의 향상",
-      desc: `${_ev} 등 여러 목표의 정반응률이 올랐습니다.`   // ★ [3차 4번] 근거(목표·숫자)를 함께 적는다
+      desc: _allDone ? `${_nm2} 등 여러 목표가 기준에 도달할 만큼 올랐습니다.`
+        : _noneDone && _minD >= 30 ? `${_nm2} 등 여러 목표가 ${_stg}크게 올랐습니다.`
+        : _noneDone && _minD >= 15 ? `${_nm2} 등 여러 목표가 ${_stg}꾸준히 올랐습니다.`
+        : `${_nm2} 등 여러 목표의 정반응률이 올랐습니다.`
     });
   } else if (withGrowth.length >= 2) {
     // ★ [60-4] 향상 목표가 1개뿐일 때 이 항목을 빼면 바로 아래 '주요 변화'와 겹치지 않는다.
@@ -2945,7 +2955,7 @@ function buildInterimHighlights(domAvgs, stos, info, dailyMemos) {
         return _dn ? `${_dn} 목표를 빠르게 익힘` : `${qName(_shortName(_nm))}${josa을를(_shortName(_nm))} 빠르게 익힘`;
       })(),
       // ★ [중간 5차] 원인·결과가 거꾸로 읽혔다("도달하여, … 빠르게 익혔습니다")
-      desc: `${fn}${josa은는(fn)} ${_stageTxt.replace(/ 단계는$/, " 단계에서").replace(/^이 목표는$/, "이 목표에서")} ${ex.hitAt}회기 만에 기준(2회 연속 80% 이상)에 도달했습니다.`
+      desc: `${fn}${josa은는(fn)} ${_stageTxt.replace(/ 단계는$/, " 단계에서").replace(/^이 목표는$/, "이 목표에서")} ${ex.hitAt}회기 만에 기준에 도달했습니다.`
     });
   }
 
@@ -19934,15 +19944,18 @@ cleanedHTML + '\n' +
               const _who = _named.length > 0 ? `${_named.join("·")}${_otherAreas.includes("") ? "·그 밖의 목표" : ""}` : "그 밖의 목표";
               rows.push([_who, "분리 시도 교수(DTT), 자연 환경 교수(NET)"]);
             }
+            const _iepHasOX = goals.some(g => (g.tasks || []).some(t => taskIsOX(t)));
+            const _iepRecT = goals.flatMap(g => g.tasks || []).filter(t => Object.keys((t && t.daily) || {}).length > 0);
+            const _iepAllOX = _iepRecT.length > 0 && _iepRecT.every(t => taskIsOX(t));   // 모두 O·X면 정반응률 문장을 쓰지 않는다(오지우)   // ★ [테스트 아동] O·X 목표가 있어도 % 기록만 적었다(오지우)
             const _tdL = { padding: "6px 10px", border: "1px solid #e8d0d6", background: PKL, color: PKD, fontWeight: 600, width: "34%", verticalAlign: "top" };
             const _tdR = { padding: "6px 10px", border: "1px solid #e8d0d6", color: "#333", verticalAlign: "top" };
             return (
               <div style={{ fontSize: 12.5, lineHeight: 1.85, color: "#444" }}>
                 <p style={{ margin: "0 0 6px" }}>
-                  <b>측정 방법</b> — 회기마다 목표별로 정해진 횟수만큼 반응 기회를 주고, 바르게 반응한 비율(정반응률)을 기록합니다. 시간이나 개수로 정한 목표는 지속 시간이나 누적 개수를, 줄이는 것이 목표인 행동은 회기당 나타난 횟수를 함께 기록합니다.
+                  <b>측정 방법</b> — {_iepAllOX ? "목표마다 회기당 한 번 기회를 주고, 해냈는지(O)·못 했는지(X)로 기록합니다." : <>회기마다 목표별로 정해진 횟수만큼 반응 기회를 주고, 바르게 반응한 비율(정반응률)을 기록합니다.{_iepHasOX ? " 회기당 한 번 기회를 주는 목표는 해냈는지(O)·못 했는지(X)로 기록합니다." : ""}</>} 시간이나 개수로 정한 목표는 지속 시간이나 누적 개수를, 줄이는 것이 목표인 행동은 회기당 나타난 횟수를 함께 기록합니다.
                 </p>
                 <p style={{ margin: "0 0 10px" }}>
-                  <b>달성 기준</b> — 정반응률 <b>80% 이상이 2회기 연속</b> 나오면 달성으로 보며, 이때 촉구 없이 스스로 반응했는지, 다른 사람·장소에서도 같은 반응이 보이는지를 함께 살핍니다.
+                  <b>달성 기준</b> — {_iepAllOX ? <><b>2회기 연속 O</b>가</> : <>정반응률 <b>80% 이상이 2회기 연속</b>{_iepHasOX ? <>(O·X로 기록하는 목표는 <b>2회기 연속 O</b>)</> : null}</>} 나오면 달성으로 보며, 이때 촉구 없이 스스로 반응했는지, 다른 사람·장소에서도 같은 반응이 보이는지를 함께 살핍니다.
                 </p>
                 {rows.length > 0 && (
                   <>
@@ -20223,17 +20236,17 @@ cleanedHTML + '\n' +
               )
             ) : (
               goalsForReport && goalsForReport.length > 0 && (
-                <PrintSection num={nextSn()} title="영역별 세부 학습 목표">
-                  <div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>
-                    ※ 평가별로 목표를 묶어 진행 상태와 시작부터 지금까지의 변화를 선으로 나타냈습니다(카드마다 영역 표시). 한 회기에 한 번만 시도하는 목표는 O(성공)·X(실패)로 표시했습니다.
-                  </div>
+                <PrintSection num={nextSn()} title="영역별 세부 학습 목표" allowSplit /* ★ [인쇄 모양] 성장 추이 뒤 쪽이 절반 넘게 비었다(박봄·정도윤 테스트) — 바로 이어서 시작 */>
+                  
                   {/* ★ [지난 기간 도달·이번 기간 완료] 완료 수에 들어간 과제를 적어 둔다 */}
                   {lateNotes && lateNotes.confirmed && lateNotes.confirmed.length > 0 && (
                     <div style={{ fontSize: 11, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>
                       ※ 지난 보고 기간에 기준에 도달하고 이번 기간에 완료를 확인한 과제: {lateNotes.confirmed.map(n => `'${n}'`).join(", ")} — 이번 보고서 완료 수에 포함했습니다.
                     </div>
                   )}
-                  <GoalDashboard stos={goalsForReport} therapistChanges={info?.therapistChanges} goalHandovers={info?.goalHandovers} otherLabel="개별 목표" />{/* ★ [2차 8번] 표지와 같은 '개별 목표' */}
+                  <GoalDashboard lead={<div style={{ fontSize: 11.5, color: "#666", lineHeight: 1.7, marginBottom: 10 }}>
+                    ※ 평가별로 목표를 묶어 진행 상태와 시작부터 지금까지의 변화를 선으로 나타냈습니다(카드마다 영역 표시). 한 회기에 한 번만 시도하는 목표는 O(성공)·X(실패)로 표시했습니다.
+                  </div>} stos={goalsForReport} therapistChanges={info?.therapistChanges} goalHandovers={info?.goalHandovers} otherLabel="개별 목표" />{/* ★ [2차 8번] 표지와 같은 '개별 목표' */}
                 </PrintSection>
               )
             )}
@@ -23852,6 +23865,7 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
   // ★ [신규] 종합 현황 맨 앞에 전체 요약 한 문장 + 영역별 정리 한 문장.
   //    기존엔 언어 영역 하나만 다뤘어 "종합 현황"이라기에 부족했다.
   //    낮은 구간은 숫자 대신 상태로 적어 "0%" 같은 표기를 피한다.
+  let _topDoms = [];   // 종합 현황 첫 문장에 '가장 많다'고 적은 영역
   if (total > 0) {
     // ★ [숫자 맞추기] 표지 요약과 같이 중단 과제까지 센다 — 예전엔 표지 "21개 단기 목표 중 5개", 바로 아래 여기 "20개 …"가 함께 인쇄됐다.
     // ★ [4 중단 문장] 중단은 이미 전체 수에 들어 있는데 "이와 별도로"라고 적었다 — "달성했고, N개는 … 중단했습니다"
@@ -23869,8 +23883,13 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     if (done.length > 0) {
       const _byDom = {}; const _ord = [];
       done.forEach(s0 => { const d = cleanDomainKey(s0.domain) || "기타"; if (!(d in _byDom)) { _byDom[d] = 0; _ord.push(d); } _byDom[d]++; });
+      // ★ [숫자 줄이기] 영역마다 개수를 늘어놓아(12개 영역) 사람이 쓴 글처럼 읽히지 않았다 — 전체 개수와 가장 많은 영역만
+      const _mx = Math.max(..._ord.map(d => _byDom[d])), _tops = _ord.filter(d => _byDom[d] === _mx);
+      if (_ord.length >= 2 && _mx >= 2 && _tops.length <= 2) _topDoms = _tops;
       sec1Parts.push(_ord.length >= 2
-        ? `이번 기간에 기준에 도달한 목표는 ${_ord.map(d => `${d} ${_byDom[d]}개`).join(", ")}로 모두 ${done.length}개입니다.`   // ★ [중간 5차] 첫 문장이 갑작스러웠다 · 괄호 안 괄호 피함
+        ? (_tops.length === 1 && _mx >= 2 ? `이번 기간에 모두 ${done.length}개 목표가 기준에 도달했으며, '${_tops[0]}' 영역이 ${_mx}개로 가장 많습니다.`   // 이름에 따옴표 — '학습'·'학습영역'이 헷갈리지 않게(신준우)
+          : _tops.length === 2 && _mx >= 2 ? `이번 기간에 모두 ${done.length}개 목표가 기준에 도달했으며, '${_tops[0]}', '${_tops[1]}' 영역이 각각 ${_mx}개로 가장 많습니다.`
+          : `이번 기간에 모두 ${done.length}개 목표가 기준에 도달했습니다.`)   // ★ [중간 5차] 첫 문장이 갑작스러웠다 · 괄호 안 괄호 피함
         : done.length === 1 ? `이번 기간에 기준에 도달한 목표는 ${_ord[0]} 영역 1개입니다.`   // ★ "1개 목표는 모두"
         : `이번 기간에 기준에 도달한 ${done.length}개 목표는 모두 ${_ord[0]} 영역입니다.`);
     }
@@ -23888,16 +23907,21 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const lowNames = _lowSorted.slice(0, 3).map(d => `'${shortDomName(d.domain, _allDomNm)}'`);   // ★ [r22] 8개 영역을 늘어놓았다(한세찬) — 가장 낮은 셋까지   // ★ [실제 아동 검토] 이름 끝 '영역'은 떼고 뒤에 한 번만   // ★ 다음 목표 칸과 같은 순서(낮은 영역부터)
     const parts = [];
     // ★ [실제 아동 검토 4] 60%대까지 10개 영역을 '높은 영역'으로 늘어놓았다(신예준) — 80% 이상만, 많으면 다섯까지
-    { const _hi = sorted.filter(d => d.avg >= 80).map(d => `${cleanDomainKey(d.domain)}(${d.avg}%)`);
-      if (_hi.length > 0) parts.push(`최근 정반응률이 80% 이상인 영역은 ${_hi.slice(0, 5).join(", ")}${_hi.length > 5 ? ` 등 ${_hi.length}개 영역` : ""}입니다.`);
-      else if (named.length > 0 && sorted.length > 3 && named.length <= sorted.length / 2) parts.push(`최근 정반응률이 비교적 높은 영역은 ${named.slice(0, 5).join(", ")}${named.length > 5 ? ` 등 ${named.length}개 영역` : ""}입니다.`); }   // ★ [전체 검토] '청자 93%입니다'가 어색했다   // ★ [문장 4차]
+    // ★ [숫자 줄이기] 영역 이름 뒤 괄호 %는 바로 위 막대그래프와 같은 숫자라 뺀다
+    { const _dn = (d) => shortDomName(d.domain, _allDomNm);
+      const _yeok = (arr, n) => `${arr.slice(0, 5).join(", ")}${n > 5 ? ` 등 ${n}개 영역은` : /영역$/.test(arr[Math.min(arr.length, 5) - 1]) ? "은" : " 영역은"}`;
+      const _hi = sorted.filter(d => d.avg >= 80).map(_dn), _mid = sorted.filter(d => d.avg >= 60).map(_dn);
+      if (_hi.length > 0) parts.push(`${_yeok(_hi, _hi.length)} 최근 정반응률이 80% 이상입니다.`);
+      else if (named.length > 0 && sorted.length > 3 && named.length <= sorted.length / 2) parts.push(`${_yeok(_mid, _mid.length)} 최근 정반응률이 비교적 높습니다.`); }   // ★ [전체 검토] '청자 93%입니다'가 어색했다   // ★ [문장 4차]
     if (lowNames.length > 0) {
       // ★ [2차 13번] 기준을 60%로 올리며 '인지 및 언어 영역'처럼 이름이 '영역'으로 끝나는 영역이 들어와 "영역' 영역은"이 생겼다 — 다음 목표 문장(1차 15-④)과 같이 덧붙이지 않는다
       const _lowLast = cleanDomainKey(_lowSorted[_lowSorted.length - 1].domain);
       const _lowEndsYeok = /영역'$/.test(lowNames[lowNames.length - 1]);   // ★ [r22] '학습영역'처럼 이름에 '영역'이 남으면 " 영역"을 붙이지 않는다
+      // ★ [숫자 줄이기 검토] 바로 앞에서 '가장 많다'고 한 영역이 여기서 '집중 지도 필요'로 나오면 엇갈려 읽힌다 — '다만'으로 잇는다
+      const _dm = _lowSorted.slice(0, 3).some(d => _topDoms.includes(cleanDomainKey(d.domain))) ? "다만 " : "";
       parts.push(_lowSorted.length > 3
-        ? `정반응률이 가장 낮은 ${lowNames.join(", ")}${_lowEndsYeok ? "을" : " 영역을"} 비롯해 ${_lowSorted.length}개 영역은 아직 집중 지도가 필요합니다.`
-        : `${lowNames.join(", ")}${_lowEndsYeok ? "은" : " 영역은"} 아직 정반응률이 낮아 집중 지도가 필요합니다.`);   // ★ [문장 4차]   // ★ [보고서 2차] '영역은 … 영역입니다' 
+        ? `${_dm}정반응률이 가장 낮은 ${lowNames.join(", ")}${_lowEndsYeok ? "을" : " 영역을"} 비롯해 ${_lowSorted.length}개 영역은 아직 집중 지도가 필요합니다.`
+        : `${_dm}${lowNames.join(", ")}${_lowEndsYeok ? "은" : " 영역은"} 아직 정반응률이 낮아 집중 지도가 필요합니다.`);   // ★ [문장 4차]   // ★ [보고서 2차] '영역은 … 영역입니다' 
     }
     if (parts.length > 0) sec1Parts.push(parts.join(" "));
   }
@@ -24100,7 +24124,8 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const _upOnly = (_actRest0.length > 4 || _cutSome) && _actRest.some(x => x.d >= 5);   // ★ [r22] 몇 개를 뺐으면 내려간 목표가 '오른 목표' 사이에 끼지 않게(서강준)
     const L = [..._actRest].filter(x => !_upOnly || x.d >= 5).sort((x, y) => y.d - x.d).slice(0, 4);
     L.forEach(x => _gaDoms.add(cleanDomainKey(x.s.domain || "")));
-    const items = L.map((x, i) => `${qName(x.name)}${josa은는(x.name)} ${i === 0 ? "처음 " : ""}${x.a}%에서 ${i === 0 ? "최근 " : ""}${x.b}%`);
+    const items = L.map((x, i) => x.a === x.b ? `${qName(x.name)}${josa은는(x.name)} 처음과 최근 모두 ${x.a}%`   // ★ [테스트 아동] "20%에서 20%입니다"(정도윤)
+      : `${qName(x.name)}${josa은는(x.name)} ${i === 0 ? "처음 " : ""}${x.a}%에서 ${i === 0 ? "최근 " : ""}${x.b}%`);
     const _ex = _activeStages.some(x => _strCited.has(x.key));   // ★ [r22] 강점 칸에 이미 적은 목표가 빠졌을 때만(정체·가장 덜 오른 목표를 뺀 것은 따지지 않는다)
     const lead = _ex
       ? (_actRest.length > 4 || _cutSome ? `정반응률이 많이 오른 목표를 보면, ` : "")   // ★ [r22] '그 밖에 … N개 목표 가운데'는 무엇을 뺐는지 알 수 없었다(배유민은 앞 문장도 없이 '그 밖에'로 시작)
@@ -24108,9 +24133,22 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const allUp = L.every(x => x.d >= 5), noneUp = L.every(x => x.d < 5);
     const cntW = ["", "", "두", "세", "네"][L.length] || "";
     const _few = new Set(stos.flatMap(s0 => (s0.points || []).map(p => p.date))).size < COMPARE_EDGE_N;   // ★ [실제 아동 검토 4] 2회기 기록에 '오르고 있습니다'는 흐름처럼 읽혔다(임은하)
+    // ★ [숫자 줄이기] 목표별 "처음 ○%에서 최근 ○%" 나열은 카드 그래프와 같은 숫자라, 오른 정도를 말로 적는다
+    //    30%p 이상 '크게', 15~29%p '꾸준히', 5~14%p '조금씩', ±4%p '큰 변화 없음', -5%p 이하 '낮아짐'. 기록이 3회기가 안 되면 예전처럼 숫자로 적는다.
+    if (!_few) {
+      const _cls = (x) => x.d >= 30 ? 0 : x.d >= 15 ? 1 : x.d >= 5 ? 2 : x.d > -5 ? 3 : 4;
+      const _ph = [["처음보다 크게 올랐고", "처음보다 크게 올랐습니다"], ["꾸준히 오르고 있고", "꾸준히 오르고 있습니다"], ["조금씩 오르고 있고", "조금씩 오르고 있습니다"], ["아직 큰 변화가 없고", "아직 큰 변화가 없습니다"], ["처음보다 낮아졌고", "처음보다 낮아졌습니다"]];
+      const _segs = []; L.forEach(x => { const c = _cls(x); const last = _segs[_segs.length - 1]; if (last && last.c === c) last.xs.push(x); else _segs.push({ c, xs: [x] }); });
+      const _nm = (xs) => { const n = xs.map(x => qName(x.name)); const l = xs[xs.length - 1].name;
+        return (xs.length === 2 ? `${n[0]}${josa과와(xs[0].name)} ${n[1]}` : n.join(", ")) + josa은는(l); };
+      const _body = _segs.map((g, i) => `${_nm(g.xs)} ${_ph[g.c][i === _segs.length - 1 ? 1 : 0]}`).join(", ");
+      const _lead2 = lead ? "진행 중인 목표 가운데 " : "";
+      sec1Parts.splice(_advAt, 0, `${_lead2}${_body}.`);
+    } else {
     const tail = _few ? "였습니다." : allUp ? (L.length === 1 || _actRest.length > 4 || _cutSome ? "로 오르고 있습니다." : `로, ${cntW} 목표 모두 오르고 있습니다.`) : noneUp ? "로, 아직 큰 변화는 없습니다." : "입니다.";
     const _same1 = L.length === 1 && L[0].a === L[0].b;   // "처음 40%에서 최근 40%로" 대신
-    sec1Parts.splice(_advAt, 0, _same1 ? `${lead}${qName(L[0].name)}${josa은는(L[0].name)} 처음과 최근 모두 ${L[0].a}%로, 아직 큰 변화는 없습니다.` : `${lead}${items.join(", ")}${tail}`);   // ★ 행동 문장 사이에 끼지 않게 도달 문장 바로 뒤로(단계 문장은 나중에 그 앞에 들어간다)
+    sec1Parts.splice(_advAt, 0, _same1 ? `${lead}${qName(L[0].name)}${josa은는(L[0].name)} 처음과 최근 모두 ${L[0].a}%로, 아직 큰 변화는 없습니다.` : `${lead}${items.join(", ")}${tail}`);
+    }   // ★ 행동 문장 사이에 끼지 않게 도달 문장 바로 뒤로(단계 문장은 나중에 그 앞에 들어간다)
   }
   if (promptStart && promptNow) {
     const iS = PROMPT_LEVELS.indexOf(promptStart);
@@ -24267,7 +24305,9 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const _upMore = domGrowth.slice(2).some(g => dir(g) === "up") ? "특히 " : "";   // 다른 영역도 올랐으면 두 영역만 오른 것처럼 읽히지 않게
     const _pair = (d1 === "up" && d2 === "up" && !_bothNum)
       ? ((g1.last < 60 && g2.last < 60) ? `${_pn} 영역은 아직 낮은 편이나 정반응률이 오르고 있습니다`   // 종합 현황의 '집중 지도가 필요'와 부딪치지 않게
-        : `${_upMore}${_pn} 영역의 정반응률이 높아졌습니다`) : null;   // ★ "높아졌고 … 도 높아졌습니다" 겹침
+        : (g1.last < 60 || g2.last < 60)   // ★ [테스트 아동] 종합 현황에서 '집중 지도가 필요'라 한 영역을 '높아졌습니다'로만 쓰면 부딪친다(최서윤)
+          ? `${_upMore}${_pn} 영역의 정반응률이 올랐습니다('${(g1.last < 60 ? g1 : g2).domainLabel}' 영역은 아직 낮은 편입니다)`
+          : `${_upMore}${_pn} 영역의 정반응률이 높아졌습니다`) : null;   // ★ "높아졌고 … 도 높아졌습니다" 겹침
     sec2Parts.push(`이번 기간에 ${_pair || `${desc1}, ${desc2}`}.${doneText}${accelText}${masteredTail}`);
   } else if (overallDiff >= 10) {
     const masteredTail = _mdRest.length > 0   // ★ [8차 4번]
@@ -24289,7 +24329,10 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       return !isNaN(gap) && gap <= 42;
     })();
     const rmLead = rmRecent ? "최근 " : "";
-    sec2Parts.push(`${rmLead}${isValidTaskName(rmName) ? `${qName(rmName)}에서` : "핵심 목표에서"} 기준에 도달했습니다. 전체 ${stos.length}개 단기 목표 중 ${done.length}개가 완료되었습니다.`);   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
+    // ★ [테스트 아동] 한 단계만 기준에 도달했는데 목표 전체가 된 것처럼 읽혔다(남윤 — 다음 목표에는 '기준에 도달하지 못해'), 분모도 핵심 요약('진행한 N개')과 달랐다
+    const _rmPart = stos.some(y => y !== rm0 && goalKeyOf(y) === goalKeyOf(rm0) && y.status !== "완료");
+    const _stN0 = stos.filter(x => !(x.status === "진행중" && !(x.points || []).length)).length;   // 핵심 요약과 같게: 기록 없는 진행 중 단계는 빼고 센다(오지우 61↔63)
+    sec2Parts.push(`${rmLead}${isValidTaskName(rmName) ? `${qName(rmName)}${_rmPart ? "의 한 단계에서" : "에서"}` : "핵심 목표에서"} 기준에 도달했습니다. 진행한 ${_stN0}개 단기 목표 중 ${done.length}개가 완료되었습니다.`);   // ★ [5차 17번] 이름 속 따옴표와 겹치지 않게
   } else if (total > 0) {
     { // ★ [실제 아동 검토 4] 아직 시작 안 한 목표까지 '진행 중'으로 셌다(박이헌) — 다음 목표 칸('다음 보고 기간부터 지도를 시작')과 같은 기준으로 센다
       const _gb = buildGoalSeries(stos); const _upK = new Set(_gb.filter(g => !g.anyPoints).map(g => g.key)); const _hv = new Set(_gb.map(g => g.key));
@@ -24313,9 +24356,9 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
     const _b = _fl[0] && _fl[0].d >= 15 ? _fl[0] : null;   // ★ 다음 목표의 '정체' 기준(15%포인트)과 맞춘다 — 10만 올라도 '뚜렷'이라 했다가 다음 목표에서 '점검'으로 나왔다
     const _w = _fl.length >= 2 && _b && _fl[_fl.length - 1].d <= _b.d - 10 ? _fl[_fl.length - 1] : null;
     if (_b && _w && _fl.length === 2) sec2Parts.push(_w.d < 5   // ★ 두 목표뿐이면 '가장' 대신 견주어 쓴다
-      ? `진행 중인 두 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 뚜렷하게 오르고 있고, ${qName(_w.name)}${josa은는(_w.name)} 아직 큰 변화 없이 비슷한 수준입니다.`
+      ? `진행 중인 두 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 뚜렷하게 오르고 있고, ${qName(_w.name)}${josa은는(_w.name)} ${_w.d <= -5 ? "지금 단계에서 처음보다 최근 정반응률이 낮아졌습니다" : "아직 큰 변화 없이 비슷한 수준입니다"}.`
       : `진행 중인 두 목표 가운데 ${qName(_b.name)}${josa이가(_b.name)} ${qName(_w.name)}보다 더 뚜렷하게 오르고 있습니다.`);
-    else if (_b && _w) sec2Parts.push(`진행 중인 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 오르는 흐름이 가장 뚜렷하고, ${qName(_w.name)}${josa은는(_w.name)} ${_w.d < 5 ? "큰 변화 없이 비슷한 수준입니다" : "오른 폭이 비교적 작습니다"}.`);
+    else if (_b && _w) sec2Parts.push(`진행 중인 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 오르는 흐름이 가장 뚜렷하고, ${qName(_w.name)}${josa은는(_w.name)} ${_w.d <= -5 ? "지금 단계에서 처음보다 최근 정반응률이 낮아졌습니다" : _w.d < 5 ? "큰 변화 없이 비슷한 수준입니다" : "오른 폭이 비교적 작습니다"}.`);
     else if (_b && _fl.length >= 3 && _b.d >= _fl[1].d + 5) sec2Parts.push(`진행 중인 목표 가운데 ${qName(_b.name)}${josa은는(_b.name)} 오르는 흐름이 가장 뚜렷합니다.`);
   }
 
@@ -24447,9 +24490,13 @@ function buildLocalReport({ info, stos, goalCards = [], curFields, selFuncs, sel
       }
     });
     // ★ [r22] 자해(회피) 덧붙임 줄과 다른 행동의 회피 안내가 거의 같은 말로 두 번 나갔다(황시온·김예린) — 회피 안내 한 줄로 묶는다
+    // ★ [테스트 아동] 공격 행동의 회피 안내와 일반 행동의 회피 안내가 따로 두 줄로 나왔다 — 한 줄로(진정·안전 뒤 문장은 그대로)
+    if (_grp.escapeAgg && _grp.escape) { const at = cautions.indexOf(_grp.escape.ph); if (at >= 0) cautions.splice(at, 1); _grp.escapeAgg.names.push(..._grp.escape.names); delete _grp.escape; }
     { const _eg = _grp.escapeAgg || _grp.escape;
       if (_sibEsc && _eg) { const at = cautions.indexOf(_sibEsc.ph); if (at >= 0) cautions.splice(at, 1); _eg.names.unshift(_sibEsc.name);
         if (_eg === _grp.escape) { const _m0 = _eg.mk; _eg.mk = (a, n) => _m0(a, n).replace(". 과제를 더 작게", ". 안전을 확보한 뒤에는 과제를 더 작게"); } } }   // 자해 행동이 들어가면 '안전 확보 뒤'를 남긴다
+    // ★ [테스트 아동] 공격(관심) 줄과 일반 관심 줄이 둘 다 "관심을 요청할 때 바로 반응해 주세요"로 끝났다(김가온) — 뒤 줄에만 남긴다
+    if (_grp.attention && _attnLine) { const at = cautions.indexOf(_attnLine); if (at >= 0) cautions[at] = _attnLine.replace(/\s*[^.]*적절하게 관심을 요청할 때는 바로 반응해 주세요\.\s*$/, ""); }
     Object.values(_grp).forEach(g => {
       const _ln = g.names[g.names.length - 1];
       const _act = g.names.length === 1
@@ -28793,7 +28840,7 @@ function GrowthLineChart({ goals, dates, getTimeline, memoDots = null, picks = n
   );
 }
 
-function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) {   // ★ [2차 8번] 인쇄 본문에서만 '기타 목표' 제목을 바꿔 받는다
+function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel, lead = null }) {   // ★ [2차 8번] 인쇄 본문에서만 '기타 목표' 제목을 바꿔 받는다
   if (!stos || stos.length === 0) return null;
   // ★ [101-1] 이 목표의 데이터 기간 안에서 담당 치료사가 바뀐 기록.
   //    첫 기록일 이전·마지막 기록일 이후의 변경은 그래프 안에 들어오지 않으므로 표시하지 않는다.
@@ -29144,14 +29191,17 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
           const CURR_BREAK_MIN_CARDS = 999;
           const currCardCount = domains.reduce((n, dom) => n + (currGroups[curr][dom] || []).length, 0);
           const isPdfCurrBreak = renderedCurrCount > 0 && currCardCount >= CURR_BREAK_MIN_CARDS;
+          const _firstC = renderedCurrCount === 0;
           renderedCurrCount++;
           const currBreakStyle = isPdfCurrBreak ? { pageBreakBefore: "always", breakBefore: "page" } : {};
-          return (
-            <div key={curr} className={"dashboard-curriculum" + (isPdfCurrBreak ? " pdf-curr-break" : "")} style={{ background: "#fff", borderRadius: 14, padding: "14px 16px", marginBottom: 12, borderLeft: `5px solid ${meta.accent}`, backgroundImage: `linear-gradient(to right, ${meta.bg} 0%, #fff 8%)`, border: "1px solid #f0e0e5", ...currBreakStyle }}>
+          const _h3 = (
               <h3 className="dashboard-domain-header" style={{ fontSize: 14, fontWeight: 500, marginBottom: 12, marginTop: 0, color: meta.deep, display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: meta.accent }}></span>
                 <span>{meta.label}</span>
-              </h3>
+              </h3>);
+          return (
+            <div key={curr} className={"dashboard-curriculum" + (isPdfCurrBreak ? " pdf-curr-break" : "")} style={{ background: "#fff", borderRadius: 14, padding: "14px 16px", marginBottom: 12, borderLeft: `5px solid ${meta.accent}`, backgroundImage: `linear-gradient(to right, ${meta.bg} 0%, #fff 8%)`, border: "1px solid #f0e0e5", ...currBreakStyle }}>
+              {!(_firstC && lead) && _h3}
               {domains.map((dom, di) => (
                 <div key={di} className="dashboard-domain" style={{ marginBottom: 10 }}>
                   {currGroups[curr][dom].map((s, si) => {
@@ -29222,7 +29272,7 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
                   }
                   pdfCardIdx++;
                   const cardBreakStyle = { breakInside: "avoid", pageBreakInside: "avoid" };
-                  return (
+                  const _cardEl = (
                     <div key={si} className="dashboard-card" style={{ background: "#fff", border: "1px solid #E5E5E5", borderLeft: `5px solid ${meta.accent}`, borderRadius: 12, padding: "14px 16px", marginBottom: 10, ...cardBreakStyle }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 3 }}>
                         <div style={{ fontSize: 14, fontWeight: 700, color: "#222", lineHeight: 1.4, flex: 1 }}>
@@ -29326,6 +29376,9 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel }) { 
                       )}
                     </div>
                   );
+                  return (_firstC && lead && di === 0 && si === 0)
+                    ? <div key={si} style={{ breakInside: "avoid", pageBreakInside: "avoid" }}>{lead}{_h3}{_cardEl}</div>   /* ★ [인쇄 모양] 제목 설명·평가 이름·첫 카드를 한 덩어리로 — 설명만 쪽 끝에 남았다 */
+                    : _cardEl;
                 })}
               </div>
             ))}
