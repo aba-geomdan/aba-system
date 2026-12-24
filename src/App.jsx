@@ -89,9 +89,9 @@ function _authTraceStamp() {
 }
 function authTrace(msg) {
   try {
-    try { const old = JSON.parse(localStorage.getItem(AUTH_TRACE_KEY) || "[]"); if (Array.isArray(old) && old.length >= _authTraceMem.length) _authTraceMem = old.slice(-80); } catch (e) {}
+    try { const old = JSON.parse(localStorage.getItem(AUTH_TRACE_KEY) || "[]"); if (Array.isArray(old) && old.length >= _authTraceMem.length) _authTraceMem = old.slice(-400); } catch (e) {}
     _authTraceMem.push(_authTraceStamp() + " " + msg);
-    if (_authTraceMem.length > 80) _authTraceMem = _authTraceMem.slice(-80);
+    if (_authTraceMem.length > 400) _authTraceMem = _authTraceMem.slice(-400);   // ★ [패드 보관] 80개는 하루도 못 담아 금요일 일을 볼 수 없었다
     try { localStorage.setItem(AUTH_TRACE_KEY, JSON.stringify(_authTraceMem)); } catch (e) {}
   } catch (e) {}
 }
@@ -6046,6 +6046,188 @@ const UNSYNCED_KEY = "gd-aba-v5-unsynced";
 // ★ [끊김-복구] 이 기기에서 클라우드 저장이 마지막으로 성공한 저장의 시작 시각.
 //    다시 열 때 이 시각 뒤에 고친 아동만 합친다 — 이미 올라간 낡은 사본까지 합치지 않게.
 const LAST_SYNC_KEY = "gd-aba-v5-last-sync";
+// ★ [패드 보관] 아이패드는 이 기기 보관함(localStorage)이 약 250만 글자까지라, 센터 전체 기록(39명, 약 317만 글자)을
+//    통째로 넣는 위 사본(STORAGE_KEY)이 조용히 실패하고 있었다. 그래서 로그인이 끊긴 동안 넣은 기록은 화면에만 있다가
+//    패드가 탭을 새로 열면 사라졌다(2026-12-18 송지환, 12-23 주하민).
+//    그 사본은 그대로 두고, 아직 클라우드에 못 올라간 아이만 한 명씩 따로 넣는다(한 명 약 10만 글자).
+//    다시 열 때 클라우드 내용과 합치고, 클라우드 저장이 끝나면 지운다.
+const PENDING_CHILD_PREFIX = "gd-aba-v5-pending:";
+// 이 탭의 기억 — 아이 id 기준
+const _pendingSig = new Map();    // 보관함에 든 판의 updatedAt (같은 판을 매번 다시 쓰지 않게)
+const _pendingObj = new Map();    // 보관함에 든 아이 내용 — 새로 쓸 때 덮지 않고 합친다(검토2 1번)
+const _pendBase = new Map();      // 서버와 같다고 확인된 아이 내용. 이것과 내용이 다른 아이만 '못 올라감'으로 본다
+const _pendingForce = new Set();  // 열 때 이 기기 사본에서 합쳐 들어온 아이 — 서버에 들어갈 때까지 꼭 보관한다
+const _pendForceDone = new Set(); // 꼭 보관 아이 중 이번 탭에서 실제로 보관함에 쓴 아이
+const _pendFail = new Map();      // 보관에 실패한 판 { up, t } — 1분 안에는 같은 판을 다시 시도하지 않는다(자리가 생기면 바로)
+let _pendFreed = false;           // 보관함 자리가 새로 생겼다
+const _pendingRaw = new Map();    // 이 탭이 마지막으로 쓰거나 읽은 보관분 글자 그대로 — 다른 탭이 바꿨는지 알아보려고(검토3 2번)
+const _pendNeedsState = new Set();// 다른 탭이 바꿔 둔 보관분 — 화면에도 합쳐야 하는 아이
+const _pendBad = new Set();       // 읽을 수 없는 보관분(옆으로 치워 둠)
+const PENDING_BAD_PREFIX = "gd-aba-v5-pending-bad:";
+// 통째 사본(STORAGE_KEY)을 '꼭 보관 아이만 담은 작은 사본'으로 바꿔 썼다는 표식 — 크기로 짐작하지 않는다(검토8 1·4번)
+const SMALL_FLAG_KEY = "gd-aba-v5-small";
+function _isSmallCopy(raw) { try { return !!raw && localStorage.getItem(SMALL_FLAG_KEY) === "1"; } catch (e) { return false; } }
+// 보관함의 지금 글자가 이 탭이 아는 것과 다르면(다른 탭이 고침·지움) 다시 읽어 맞춘다
+function _pendSync(id) {
+  try {
+    const raw = localStorage.getItem(PENDING_CHILD_PREFIX + id);
+    if (raw === _pendingRaw.get(id)) return;
+    if (raw === null) { _pendingObj.delete(id); _pendingSig.delete(id); _pendingRaw.delete(id); return; }   // 다른 탭이 올리고 지웠다
+    const v = JSON.parse(raw);
+    if (!v || !v.child || !v.child.id) return;
+    const c = migrateChild(v.child);
+    const prevObj = _pendingObj.get(id);
+    const merged = prevObj ? mergeChildren([c], [prevObj])[0] : c;
+    _pendingObj.set(id, merged); _pendingSig.set(id, String(v.at || "")); _pendingRaw.set(id, raw);
+    _pendNeedsState.add(id);
+  } catch (e) {}
+}
+let _pendKeepBig = false;         // 이 탭은 통째 사본으로 열었다(서버를 못 읽음) — 그 사본이 유일한 안전망이라 비우지 않는다
+let _pendOpenedSmall = false;     // 서버를 못 읽어 '작은 사본'으로 연 탭 — 그 아이들이 서버에 들어갈 때까지 작은 사본 표식을 지우지 않는다(검토9 1번)
+let _bigFailAt = 0;               // 통째 사본이 마지막으로 한도에 걸린 시각
+const _pendingOpenedAt = new Date().toISOString();   // 이 탭을 연 시각 — 기준 내용이 없는 아이는 그 뒤에 바뀐 것만 넣는다
+// 시각 칸을 뺀 내용 지문 — '내용이 같은가'만 본다(시계가 어긋나도 판단이 흔들리지 않게)
+function _pendCanon(c) {
+  if (!c || typeof c !== "object") return "";
+  const { updatedAt, fieldTimes, memoTimes, ...rest } = c;
+  return _canon(rest);
+}
+// stored의 기록이 모두 c에 들어 있나 (c에 합쳐 봐도 내용이 그대로면 들어 있는 것)
+function _pendCovered(c, stored) {
+  if (!stored || stored === c) return true;
+  try { return _pendCanon(mergeChildren([c], [stored])[0]) === _pendCanon(c); } catch (e) { return false; }
+}
+// 서버에서 받았거나 서버와 맞춘 목록을 기준으로 삼는다 (열 때, 다른 기기 것을 받아 합쳤을 때)
+function pendingBaseline(list) {
+  if (!Array.isArray(list)) return;
+  for (const c of list) if (c && c.id && !_pendingForce.has(c.id) && !_pendingObj.has(c.id) && !_pendFail.has(c.id)) _pendBase.set(c.id, c);
+}
+function pendingKeep(list) {
+  let ok = true;
+  if (typeof localStorage === "undefined" || !Array.isArray(list)) return ok;
+  const freed = _pendFreed; _pendFreed = false;
+  // 이 탭이 아직 안 읽은 보관분 — 그 아이는 화면에 합친 뒤에 쓴다(그대로 쓰면 보관분을 덮는다)
+  const unread = new Set();
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(PENDING_CHILD_PREFIX) === 0) { const id = k.slice(PENDING_CHILD_PREFIX.length); if (!_pendingObj.has(id) && !_pendBad.has(id)) unread.add(id); } } } catch (e) {}
+  for (const c of list) {
+    let up = "";
+    try {
+      if (!c || !c.id || isBlankPlaceholderChild(c)) continue;
+      if (unread.has(c.id)) { ok = false; continue; }
+      up = String(c.updatedAt || "");
+      const force = _pendingForce.has(c.id) && !_pendForceDone.has(c.id);
+      if (!force && !_pendingObj.has(c.id)) {
+        const base = _pendBase.get(c.id);
+        if (base === c) continue;                                                   // 서버와 같은 그대로
+        if (base && _canon(base) === _canon(c)) { _pendBase.set(c.id, c); continue; }   // 다시 만들어졌을 뿐 내용은 같다(검토2 3번)
+        if (!base && !(up > _pendingOpenedAt)) continue;   // 기준이 없는(빈 화면으로 열었다가 나중에 받은) 아이 — 이 탭을 연 뒤에 바뀐 것만
+      }
+      if (!force && _pendingObj.get(c.id) === c) continue;                          // 이 내용이 이미 들어 있다
+      if (!force && _pendingSig.get(c.id) === up && _pendCovered(_pendingObj.get(c.id), c)) continue;
+      const f = _pendFail.get(c.id);
+      if (!freed && f && f.up === up && Date.now() - f.t < 60000) { ok = false; continue; }
+      if (_pendingObj.has(c.id)) _pendSync(c.id);   // 다른 탭이 그사이 바꿨으면 그것까지 합친다
+      const stored = _pendingObj.get(c.id);
+      const toStore = (stored && stored !== c) ? mergeChildren([c], [stored])[0] : c;   // 덮지 않고 합친다
+      const raw = JSON.stringify({ at: up, child: toStore });
+      localStorage.setItem(PENDING_CHILD_PREFIX + c.id, raw);
+      _pendingSig.set(c.id, up); _pendingObj.set(c.id, toStore); _pendingRaw.set(c.id, raw); _pendFail.delete(c.id);
+      if (_pendingForce.has(c.id)) _pendForceDone.add(c.id);
+    } catch (e) {
+      ok = false;
+      if (c && c.id) {
+        const f = _pendFail.get(c.id);
+        if (!f || f.up !== up) authTrace("패드 보관 실패: " + ((c.info && c.info.name) || c.id));
+        _pendFail.set(c.id, { up, t: Date.now() });
+      }
+    }
+  }
+  return ok;
+}
+// 보관함에는 있는데 이 탭이 아직 모르는 아이 (예: 서버를 못 읽어 빈 화면으로 열었던 탭, 다른 탭이 쓴 것)
+function pendingTakeUnread() {
+  const out = [];
+  try {
+    if (typeof localStorage === "undefined") return out;
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(PENDING_CHILD_PREFIX) === 0 && !_pendingObj.has(k.slice(PENDING_CHILD_PREFIX.length)) && !_pendBad.has(k.slice(PENDING_CHILD_PREFIX.length))) keys.push(k);
+    }
+    for (const k of keys) {
+      const id = k.slice(PENDING_CHILD_PREFIX.length);
+      let raw = null;
+      try {
+        raw = localStorage.getItem(k);
+        const v = JSON.parse(raw || "null");
+        const c = (v && v.child && v.child.id) ? migrateChild(v.child) : null;
+        if (!c || c.id !== id || isBlankPlaceholderChild(c)) throw new Error("bad");
+        _pendingSig.set(c.id, String(v.at || "")); _pendingObj.set(c.id, c); _pendingRaw.set(c.id, raw); _pendBase.delete(c.id);
+        out.push(c);
+      } catch (e) {
+        // 읽을 수 없는 보관분 — 옆으로 치워 두고(지우지 않음) 다시 읽지 않는다(검토3 4번)
+        _pendBad.add(id);
+        try { if (raw !== null) { localStorage.setItem(PENDING_BAD_PREFIX + id, raw); localStorage.removeItem(k); } } catch (e2) {}
+        authTrace("읽을 수 없는 패드 보관분 치움: " + id);
+      }
+    }
+    // 다른 탭이 바꿔 둔 보관분도 화면에 합친다
+    for (const id of [..._pendNeedsState]) { _pendNeedsState.delete(id); const c = _pendingObj.get(id); if (c && !out.some(x => x.id === id)) out.push(c); }
+  } catch (e) {}
+  return out;
+}
+function pendingRead() { return pendingTakeUnread(); }
+// 열 때 이 기기 사본(통째 사본)에서 합쳐 들어온 아이 중, 서버 것과 내용이 달라진 아이는 꼭 보관한다 —
+//   그래야 나중에 낡은 통째 사본을 작은 사본으로 바꿔도 그 기록이 남는다
+function pendingMarkLocalMerged(localIds, cloudBefore, merged) {
+  try {
+    const cb = new Map((cloudBefore || []).filter(c => c && c.id).map(c => [c.id, c]));
+    const mm = new Map((merged || []).filter(c => c && c.id).map(c => [c.id, c]));
+    for (const id of localIds) {
+      const m = mm.get(id), c0 = cb.get(id);
+      if (m && (!c0 || _canon(m) !== _canon(c0))) _pendingForce.add(id);
+    }
+  } catch (e) { for (const id of localIds) _pendingForce.add(id); }
+}
+// 서버 저장이 끝났을 때 부른다. list = 올린 목록, okIds = 그중 확실히 서버에 들어간 아이(없으면 목록 전부).
+//   보관분의 기록이 올린 내용에 다 들어 있을 때만 지운다 — 시계 비교는 쓰지 않는다(검토2 7번)
+function pendingClear(list, okIds) {
+  try {
+    if (typeof localStorage === "undefined" || !Array.isArray(list)) return;
+    for (const c of list) {
+      if (!c || !c.id) continue;
+      if (okIds && !okIds.has(c.id)) continue;
+      if (_pendingObj.has(c.id)) _pendSync(c.id);   // 다른 탭이 그사이 더 넣었으면 그것까지 보고 판단한다
+      else if (!_pendBad.has(c.id)) { try { if (localStorage.getItem(PENDING_CHILD_PREFIX + c.id) !== null) continue; } catch (e) {} }   // 안 읽은 보관분 — 화면에 합친 뒤에
+      const stored = _pendingObj.get(c.id);
+      if (stored) {
+        if (!_pendCovered(c, stored)) continue;   // 아직 안 올라간 기록이 남아 있다 — 보관분을 남긴다
+        try { localStorage.removeItem(PENDING_CHILD_PREFIX + c.id); _pendFreed = true; } catch (e) {}
+        _pendingSig.delete(c.id); _pendingObj.delete(c.id); _pendingRaw.delete(c.id);
+      }
+      _pendingForce.delete(c.id); _pendForceDone.delete(c.id); _pendFail.delete(c.id);
+      _pendBase.set(c.id, c);
+    }
+    // 작은 사본에 든 아이도 서버에 다 들어갔으면 빼낸다 — 남겨 두면 열 때마다 다시 합쳐져, 시계가 틀린 기기에서는 남이 고친 것을 되돌릴 수 있다(검토8 2번)
+    try {
+      const _o = localStorage.getItem(STORAGE_KEY);
+      if (_isSmallCopy(_o)) {
+        const ol = JSON.parse(_o);
+        if (Array.isArray(ol)) {
+          const upm = new Map(list.filter(c => c && c.id && (!okIds || okIds.has(c.id))).map(c => [c.id, c]));
+          const rest = ol.filter(oc => { try { const c = oc && oc.id && upm.get(oc.id); return !(c && _pendCovered(c, migrateChild(oc))); } catch (e) { return true; } });
+          // 서버에 다 들어간 아이는 빼고, 비면 사본과 표식을 지운다 — 자리를 비워 다음 기록이 들어갈 수 있게(검토11 1번).
+          //   (오프라인으로 다시 열면 그 아이들이 안 보일 수 있지만 기록은 서버에 있다)
+          if (rest.length !== ol.length) {
+            if (rest.length) localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
+            else { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(SMALL_FLAG_KEY); }
+            _pendFreed = true; _bigFailAt = 0;   // 자리가 생겼으니 다음 저장 때 바로 다시 넣어 본다
+          }
+        }
+      }
+    } catch (e) {}
+  } catch (e) {}
+}
 // ★ [78-1] 로그인한 사람별로 나눈다. 예전엔 키가 하나뿐이라 같은 컴퓨터를
 //    여러 선생님이 쓰면 마지막 사람이 보던 아동이 다음 사람에게 그대로 떴다.
 const ACTIVE_KEY = "gd-aba-v5-active";          // (구) 사람 구분 없는 키 — 더 이상 읽지도 쓰지도 않는다
@@ -10493,16 +10675,16 @@ export default function App() {
                 // 이 기기에만 있고 못 올라간 기록이 있으면 합친다 (전체 파일로 열 때와 같은 규칙)
                 try {
                   const pending = localStorage.getItem(UNSYNCED_KEY);
-                  const rawLocal = pending ? localStorage.getItem(STORAGE_KEY) : null;
+                  const _rl = localStorage.getItem(STORAGE_KEY); const rawLocal = (pending || _isSmallCopy(_rl)) ? _rl : null;   // ★ [패드 보관] 작은 사본은 표식이 없어도 합친다(검토7)
                   const localList = rawLocal ? JSON.parse(rawLocal) : null;
                   if (Array.isArray(localList) && localList.length > 0) {
                     const lastSync = localStorage.getItem(LAST_SYNC_KEY) || "";
                     const ids = new Set(childrenList.map(c => c.id));
                     const localReal = localList.map(migrateChild)
                       .filter(c => !isBlankPlaceholderChild(c))
-                      .filter(c => !lastSync || !c.updatedAt || String(c.updatedAt) > lastSync || !ids.has(c.id));
+                      .filter(c => _isSmallCopy(rawLocal) || !lastSync || !c.updatedAt || String(c.updatedAt) > lastSync || !ids.has(c.id));
                     if (localReal.length > 0) {
-                      childrenList = mergeChildren(localReal, childrenList);
+                      { const _cb = childrenList; childrenList = mergeChildren(localReal, childrenList); pendingMarkLocalMerged(localReal.map(c => c.id), _cb, childrenList); }   // ★ [패드 보관]
                       console.info("[끊김-복구] 클라우드에 못 올라간 이 기기 기록을 합쳐서 열었습니다.");
                     }
                   }
@@ -10550,7 +10732,7 @@ export default function App() {
             if (childrenList && childrenList.length > 0) {
               try {
                 const pending = localStorage.getItem(UNSYNCED_KEY);
-                const rawLocal = pending ? localStorage.getItem(STORAGE_KEY) : null;
+                const _rl = localStorage.getItem(STORAGE_KEY); const rawLocal = (pending || _isSmallCopy(_rl)) ? _rl : null;   // ★ [패드 보관] 작은 사본은 표식이 없어도 합친다(검토7)
                 const localList = rawLocal ? JSON.parse(rawLocal) : null;
                 if (Array.isArray(localList) && localList.length > 0) {
                   // 마지막으로 클라우드에 올린 뒤에 고친 아동, 클라우드에 아직 없는 새 아동만 합친다.
@@ -10559,9 +10741,9 @@ export default function App() {
                   const cloudIds = new Set(childrenList.map(c => c.id));
                   const localReal = localList.map(migrateChild)
                     .filter(c => !isBlankPlaceholderChild(c))
-                    .filter(c => !lastSync || !c.updatedAt || String(c.updatedAt) > lastSync || !cloudIds.has(c.id));
+                    .filter(c => _isSmallCopy(rawLocal) || !lastSync || !c.updatedAt || String(c.updatedAt) > lastSync || !cloudIds.has(c.id));
                   if (localReal.length > 0) {
-                    childrenList = mergeChildren(localReal, childrenList);
+                    { const _cb = childrenList; childrenList = mergeChildren(localReal, childrenList); pendingMarkLocalMerged(localReal.map(c => c.id), _cb, childrenList); }   // ★ [패드 보관]
                     console.info("[끊김-복구] 클라우드에 못 올라간 이 기기 기록을 합쳐서 열었습니다.");
                   }
                 }
@@ -10589,6 +10771,8 @@ export default function App() {
               if (Array.isArray(parsed) && parsed.length > 0) {
                 childrenList = parsed.map(migrateChild);
                 lastActive = rawActive;
+                _pendKeepBig = true;   // ★ [패드 보관]
+                if (_isSmallCopy(rawChildren)) _pendOpenedSmall = true;   // 작은 사본으로 열었다 — 그 사본(과 표식)을 지키는 것만으로 그 아이들이 보관된다(검토10 1번: 따로 또 넣으면 자리만 차지)
               }
             } catch (e) { /* ignore */ }
           }
@@ -10610,7 +10794,23 @@ export default function App() {
           }
         }
 
+        // ★ [패드 보관] 이 기기에 아이별로 남겨 둔 '못 올라간 기록'을 합쳐서 연다(통째 사본이 실패했어도 여기 남아 있다).
+        //    합친 결과는 아래 자동 저장이 클라우드에 올리고, 성공하면 보관분이 지워진다.
         if (childrenList && childrenList.length > 0) {
+          try {
+            const _pend = pendingRead();
+            if (_pend.length > 0) {
+              // 서버 목록 순서를 그대로 두고 합친다(검토 5번 — 순서가 바뀌면 전체 파일을 괜히 다시 올렸다)
+              childrenList = mergeChildren(childrenList, _pend);
+              _pend.forEach(c => _pendingForce.add(c.id));
+              try { localStorage.setItem(UNSYNCED_KEY, String(Date.now())); } catch (e) {}
+              authTrace(`패드 보관분 ${_pend.length}명 합쳐서 엶`);
+              console.info(`[패드 보관] 못 올라간 아이 ${_pend.length}명을 합쳐서 열었습니다`);
+            }
+          } catch (e) {}
+        }
+        if (childrenList && childrenList.length > 0) {
+          pendingBaseline(childrenList);   // ★ [패드 보관] 지금 연 내용을 기준으로 — 이후 바뀐 아이만 보관한다
           setChildren(childrenList);
           const aliveList = liveChildren(childrenList);
           // ★ [78-2] 활성 아동을 '전체 목록의 첫 번째'에서 고르고 있었다.
@@ -10737,6 +10937,28 @@ export default function App() {
   const rowSaveAgainRef = useRef(false);
   const childrenNowRef = useRef(children);
   childrenNowRef.current = children;
+  // ★ [패드 보관] 로그인은 됐는데 아이 목록이 비어 있으면(열 때 서버를 못 읽었고 이 기기 사본도 없음) 이 탭에서 한 번만 새로고침한다.
+  //    화면에 아무 기록도 없으니 잃을 것이 없고, 새로 열면 서버 목록과 패드 보관분이 합쳐져 열린다(검토3 3번).
+  //    같은 탭에서 한 번만이라 서버가 계속 안 될 때 되풀이되지 않는다.
+  const _hasRealChild = liveChildren(children).some(c => !isBlankPlaceholderChild(c));
+  useEffect(() => {
+    if (!currentUser || !loaded) return;
+    try {
+      const _real = (l) => liveChildren(l || []).filter(c => !isBlankPlaceholderChild(c)).length;
+      if (_hasRealChild) { sessionStorage.removeItem("gd-aba-empty-reload"); return; }   // 목록이 보이면 다음 장애 때 다시 쓸 수 있게
+      if (sessionStorage.getItem("gd-aba-empty-reload")) return;
+      const _t = setTimeout(() => {
+        try {
+          if (_real(childrenNowRef.current) > 0) return;   // 그사이 목록이 들어왔으면 그대로 둔다
+          if (sessionStorage.getItem("gd-aba-empty-reload")) return;
+          sessionStorage.setItem("gd-aba-empty-reload", "1");
+          authTrace("로그인 됐는데 목록이 비어 한 번 새로고침");
+          window.location.reload();
+        } catch (e) {}
+      }, 1500);
+      return () => clearTimeout(_t);
+    } catch (e) {}
+  }, [currentUser, loaded, _hasRealChild]);
   const wholeStampRef = useRef(null);
   const wholeWriteAtRef = useRef(0);
   const wholeMetaSigRef = useRef("");
@@ -10832,6 +11054,14 @@ export default function App() {
       if (late.length) { const lm = new Map(late); setChildren(prev => prev.map(x => { const f = x && lm.get(x.id); return f ? mergeChildren([x], [f])[0] : x; })); }
     }
     rowFailIdsRef.current = failIds;
+    // ★ [패드 보관] 서버에 들어간 아이만 하나씩 보관분을 지운다 — 한 아이가 계속 실패해도 나머지는 쌓이지 않게(검토 2번)
+    {
+      const _ok = new Set();
+      for (const c of list) if (c && c.id && !failIds.has(c.id) && !conflicts.includes(c.id)) _ok.add(c.id);
+      for (const id of conflicts) if (fixed.has(id)) _ok.add(id);   // 깨진 칸을 내 사본으로 고친 아이
+      pendingClear(list, _ok);
+      pendingKeep(childrenNowRef.current || []);   // 자리가 생겼으면 못 넣었던 아이를 다시 넣는다(검토2 4번)
+    }
     // ★ [2단계-검토2 4번] 일부 아이가 실패해도 전체 파일(설문 앱·예전 탭이 보는 것)은 계속 갱신한다. '못 올라감' 표식은 남긴다.
     // ★ [새 2단계-마지막 검토2 2번] 올라간 아이가 없어도(한 아이만 계속 실패) 전체 파일은 쓴다 — 3분에 한 번까지
     if (failed) {
@@ -11145,6 +11375,20 @@ export default function App() {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       let pendingMark = null;   // ★ [끊김-복구] 이번 저장이 단 '못 올라감' 표식
+      // 보관함에는 있는데 화면에 아직 안 합쳐진 기록이 있으면(빈 화면으로 열었다가 나중에 목록이 들어온 경우 등) 먼저 화면에 합친다 —
+      //   통째 사본을 건드리기 전에 한다 — 여기서 돌아가도 낡은 사본은 그대로 있다(검토3 1번)
+      //   그 아이를 새로 넣기 전에 해야 보관분을 덮지 않는다(검토2 1·2번)
+      if (liveChildren(children).length > 0) {
+        const _un = pendingTakeUnread();
+        if (_un.length) {
+          _un.forEach(c => _pendingForce.add(c.id));
+          if (fromRemote) pendingBaseline(children);
+          authTrace(`패드 보관분 ${_un.length}명 늦게 합침`);
+          if (!fromRemote) pendingKeep(children);   // 이번에 고친 다른 아이는 지금 넣어 둔다(합친 아이는 보관분과 합쳐서 쓴다)
+          setChildren(prev => mergeChildren(prev, _un));
+          return;   // 합친 결과로 자동 저장이 다시 돈다
+        }
+      }
       try {
         if (typeof localStorage !== "undefined") {
           // ★ [61-3] 61-1로 children이 []가 될 수 있게 되면서 생긴 자리.
@@ -11165,13 +11409,67 @@ export default function App() {
             } catch (e) { skipLocalWrite = true; }   // 파싱 실패 = 원본 보존
           }
           if (!skipLocalWrite) {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(children));
-            if (activeChildId) localStorage.setItem(activeKeyFor(currentUser?.name), activeChildId);
+            // ★ [패드 보관] 통째 사본만 따로 감싼다 — 아래 다른 칸 쓰기가 실패했다고 방금 쓴 사본을 지우지 않게(검토 4번)
+            let bigOk = false;
+            if (_pendKeepBig || Date.now() - _bigFailAt > 10 * 60 * 1000) {   // 한도에 걸린 뒤 10분은 3백만 글자를 매번 다시 쓰지 않는다
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(children)); bigOk = true; _bigFailAt = 0; if (!_pendOpenedSmall) { try { localStorage.removeItem(SMALL_FLAG_KEY); } catch (e4) {} } }
+              catch (e) {
+                _bigFailAt = Date.now();
+                // 통째 사본이 보관함 한도로 실패했다. 예전에 넣어 둔 낡은 사본이 자리를 차지해 아이별 보관까지 못 들어간다.
+                // 낡은 사본을 지우지 않고 '작은 사본'으로 바꿔 쓴다(검토6 1번): 열 때 그 사본에서 합쳐 온 '꼭 보관' 아이 중
+                //   아직 아이별 보관에 못 넣은 아이만 담는다(화면의 합친 내용 그대로). 바꿔 쓰기가 실패하면 낡은 사본이 그대로 남는다 —
+                //   어느 쪽이든 그 기록이 머물 자리가 사라지는 순간이 없다. 열 때 이 사본은 예전처럼 서버 내용과 합쳐진다.
+                // 서버를 못 읽어 그 사본으로 연 탭이면 그 사본이 유일한 안전망이라 손대지 않는다.
+                if (!_pendKeepBig) {
+                  try {
+                    if (localStorage.getItem(STORAGE_KEY) !== null) {
+                      let _keep = children.filter(c => c && c.id && !isBlankPlaceholderChild(c) && _pendingForce.has(c.id) && !_pendForceDone.has(c.id));
+                      // 이미 작은 사본이면(다른 탭이 만든 것일 수 있다) 그 안의 아이도 이어 담는다 — 이 탭이 서버에 있다고 확인한 내용이 다 덮는 아이만 뺀다(검토7 1번)
+                      let _old = "";
+                      try {
+                        _old = localStorage.getItem(STORAGE_KEY) || "";
+                        if (_isSmallCopy(_old)) {
+                          const _ol = JSON.parse(_old);
+                          if (Array.isArray(_ol)) for (const oc0 of _ol) {
+                            try {
+                              if (!oc0 || !oc0.id) continue;
+                              const oc = migrateChild(oc0);
+                              if (isBlankPlaceholderChild(oc)) continue;
+                              const b = _pendBase.get(oc.id);
+                              if (b && _pendCovered(b, oc)) continue;   // 서버에 이미 있다
+                              const i = _keep.findIndex(x => x.id === oc.id);
+                              if (i >= 0) _keep[i] = mergeChildren([_keep[i]], [oc])[0]; else _keep.push(oc);
+                            } catch (e5) { if (oc0 && oc0.id && !_keep.some(x => x.id === oc0.id)) _keep.push(oc0); }   // 한 아이가 오류여도 그 아이 원본을 그대로 담는다(검토8 3번)
+                          }
+                        }
+                      } catch (e3) {}
+                      if (_keep.length) {
+                        const _hadFlag = _isSmallCopy(_old);
+                        try { localStorage.setItem(SMALL_FLAG_KEY, "1"); } catch (e4) {}   // 표식을 먼저 — 바꿔 쓰는 순간에도 작은 사본으로 알아보게
+                        try {
+                          localStorage.setItem(STORAGE_KEY, JSON.stringify(_keep));
+                          if (localStorage.getItem(SMALL_FLAG_KEY) !== "1") { try { localStorage.setItem(SMALL_FLAG_KEY, "1"); } catch (e8) {} }   // 꽉 차서 표식을 못 썼으면 바꿔 쓴 뒤 다시(검토9 2번)
+                        }
+                        catch (e6) { if (!_hadFlag) { try { localStorage.removeItem(SMALL_FLAG_KEY); } catch (e7) {} } throw e6; }   // 못 바꿨으면 낡은 통째 사본 그대로 — 표식도 되돌린다
+                      }
+                      else { localStorage.removeItem(STORAGE_KEY); try { localStorage.removeItem(SMALL_FLAG_KEY); } catch (e4) {} }
+                      _pendFreed = true;
+                      authTrace(_keep.length ? `통째 사본 한도 초과 → 꼭 보관 ${_keep.length}명만 남긴 작은 사본으로 바꿈` : "통째 사본 한도 초과 → 낡은 사본 비움(남길 것 없음)");
+                    }
+                  } catch (e2) { authTrace("통째 사본 한도 초과 — 작은 사본으로도 못 바꿔 낡은 사본 그대로 둠"); }
+                }
+              }
+            }
+            try { if (activeChildId) localStorage.setItem(activeKeyFor(currentUser?.name), activeChildId); } catch (e) {}
             // ★ [끊김-복구] 내가 고친 것은 클라우드에 올라가기 전까지 '못 올라감' 표식을 달아 둔다
-            if (!fromRemote) { pendingMark = String(Date.now()); localStorage.setItem(UNSYNCED_KEY, pendingMark); }
+            if (!fromRemote) { try { pendingMark = String(Date.now()); localStorage.setItem(UNSYNCED_KEY, pendingMark); } catch (e) {} }
+            void bigOk;
           }
         }
       } catch (e) {}
+      // ★ [패드 보관] 못 올라간 아이는 한 명씩 따로 남긴다 — 통째 사본 뒤에 써야 그쪽 실패에 휩쓸리지 않는다
+      if (fromRemote) pendingBaseline(children);   // 서버에서 받아 합친 내용 = 새 기준
+      else pendingKeep(children);
       if (fromRemote) return;  // 클라우드에서 온 것은 로컬에만 저장하고 끝
       if (rowsModeRef.current) { checkLoginAlive("저장"); _rowsSave(); return; }   // ★ [2단계] 고친 아이 칸만 올린다
       try {
@@ -11264,6 +11562,9 @@ export default function App() {
                   if (mySeq === saveSeqRef.current) {
                     if (pendingMark && localStorage.getItem(UNSYNCED_KEY) === pendingMark) localStorage.removeItem(UNSYNCED_KEY);
                     localStorage.setItem(LAST_SYNC_KEY, startedAt);
+                    pendingClear(_localToSend);   // ★ [패드 보관] 전체 파일이 올라갔다
+                    _pendKeepBig = false; _pendOpenedSmall = false;   // 서버에 다 올라갔으니 낡은 통째 사본은 더 이상 유일한 안전망이 아니다
+                    pendingKeep(childrenNowRef.current || []);
                   } else {
                     // 더 나중에 시작한 저장이 이미 있는데 이 저장이 늦게 끝났다 — 클라우드가 이 기기보다 옛 내용일 수 있다.
                     // 다음에 열 때 이 기기 사본을 통째로 다시 합치도록 표식을 남긴다.
