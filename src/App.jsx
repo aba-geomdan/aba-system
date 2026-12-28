@@ -12886,7 +12886,8 @@ export default function App() {
             listLabel: `L${p.taskListNum}`,
             taskListNum: p.taskListNum,
             taskName: p.taskName,
-            taskListGroup: p.taskListGroup
+            taskListGroup: p.taskListGroup,
+            taskId: ((g.tasks || [])[p.taskIdx] || {}).id || null   // ★ [이름 확인] 보고서 탭 화면에서 이름을 바로 고칠 때 쓴다
           });
         }
       });
@@ -17350,6 +17351,7 @@ export default function App() {
         {/* ═══════════════════════════════════════════════════ */}
         {tab === "report" && (
           <ReportTab 
+            onRenameTask={adminReadOnlyBlocked() ? null : renameTask}   /* ★ [이름 확인] 보고서 탭 '학습 내용' 이름을 눌러 바로 고친다(앱 전체에 반영) — 원장이 남의 아동을 잠근 채 볼 때는 ✎ 없이 글자만 */
             childId={activeChildId}
             currentUser={currentUser}
             lateNotes={reportLateNotes}
@@ -25113,7 +25115,7 @@ function ChipWarn({ msgs }) {
   );
 }
 
-function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], onMemoPicks = null, lateNotes = null, iepGoalCount = 0, childId = null, currentUser, info, goals, currentAvgs, balanceBarRows = [], reportSectionsStamp = "", baselineAvgs, domainLevelOverrides, getTimeline, stosForReport, goalsForReport, firstDataDate, lastDataDate, reportPeriodStart, reportPeriodEnd, awaitingNewData, askConfirm, reportFields, reportSelStrats, reportSelStratsCustom, reportSelPrein, reportSelSrein, reportReinfSchedule, reportReinfType, reportPromptStart, reportPromptNow, reportNextPlans, reportBehaviors, reportSections, dailyMemos, setReportField, setReportPatch, setInfo, archiveList, cutoffDisabled, setCutoffDisabled, reportMode, setReportMode, onArchiveSave, onArchiveDelete, onArchiveView, onPrev, onPreview, onPrint }) {
+function ReportTab({ onRenameTask = null, allGoalsForAlert = [], periodMemos = [], memoPicks = [], onMemoPicks = null, lateNotes = null, iepGoalCount = 0, childId = null, currentUser, info, goals, currentAvgs, balanceBarRows = [], reportSectionsStamp = "", baselineAvgs, domainLevelOverrides, getTimeline, stosForReport, goalsForReport, firstDataDate, lastDataDate, reportPeriodStart, reportPeriodEnd, awaitingNewData, askConfirm, reportFields, reportSelStrats, reportSelStratsCustom, reportSelPrein, reportSelSrein, reportReinfSchedule, reportReinfType, reportPromptStart, reportPromptNow, reportNextPlans, reportBehaviors, reportSections, dailyMemos, setReportField, setReportPatch, setInfo, archiveList, cutoffDisabled, setCutoffDisabled, reportMode, setReportMode, onArchiveSave, onArchiveDelete, onArchiveView, onPrev, onPreview, onPrint }) {
   const [showReportHelp, setShowReportHelp] = useState(false); // ★ 인쇄 안내 박스 접기 (기본 접힘)
   const [showLeftOutHelp, setShowLeftOutHelp] = useState(false); // ★ [4차 1 보라 알림] '자세히' 펼침 (기본 접힘)
   // ★ [4차 1 보라 알림] 기록한 날(목표 안 과제 daily 날짜, 서로 다른 날짜)이 10일 이상인데
@@ -25795,7 +25797,7 @@ function ReportTab({ allGoalsForAlert = [], periodMemos = [], memoPicks = [], on
                 )}
               </div>
             )}
-            <GoalDashboard stos={goalsForReport} therapistChanges={info?.therapistChanges} goalHandovers={info?.goalHandovers} />
+            <GoalDashboard stos={goalsForReport} therapistChanges={info?.therapistChanges} goalHandovers={info?.goalHandovers} onRenameTask={onRenameTask} />
           </div>
         )
       )}
@@ -27406,6 +27408,36 @@ function GrowthHistoryChart({ list }) {
         </div>
       )}
     </div>
+  );
+}
+
+// ★ [이름 확인] 보고서 탭 '영역별 세부 학습 목표' 카드의 '학습 내용' 이름을 눌러 그 자리에서 고친다.
+//    고친 이름은 과제 이름 자체라 데일리·다음 보고서에도 그대로 나온다. 기록·완료 날짜·상태는 건드리지 않는다.
+//    인쇄본에는 이 칸을 쓰지 않는다(글자 그대로).
+function TaskNameInlineEdit({ name, onSave }) {
+  const [edit, setEdit] = useState(false);
+  const [val, setVal] = useState(name || "");
+  const doneRef = useRef(false);   // 저장·취소가 한 번 끝나면 뒤따르는 '다른 곳 누름(blur)'이 다시 저장하지 않게
+  const save = () => { if (doneRef.current) return; doneRef.current = true; const v = val.trim(); if (v && v !== String(name || "").trim()) onSave(v); setEdit(false); };
+  const cancel = () => { doneRef.current = true; setEdit(false); };
+  if (!edit) return (
+    <span onClick={() => { doneRef.current = false; setVal(name || ""); setEdit(true); }} title="눌러서 이름 고치기"
+      style={{ cursor: "pointer", borderBottom: "1px dotted #bbb" }}>
+      {name}<span style={{ color: "#bbb", fontSize: 10, marginLeft: 4 }}>✎</span>
+    </span>
+  );
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <input autoFocus value={val} onChange={e => setVal(e.target.value)}
+        onBlur={e => { if (e.currentTarget.parentElement && e.currentTarget.parentElement.contains(e.relatedTarget)) return; save(); }}   /* 다른 곳을 눌러도 저장 — 데일리 탭 이름 고치기와 같게(옆의 저장·취소 단추로 옮길 때는 빼고) */
+        onKeyDown={e => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) save();   // 한글 조합 중 엔터는 무시(앱의 다른 칸과 같게)
+          if (e.key === "Escape") cancel();
+        }}
+        style={{ ...IS, flex: 1, padding: "4px 8px", fontSize: 11 }} />
+      <button onMouseDown={e => e.preventDefault()} onClick={save} style={{ fontSize: 10.5, padding: "4px 10px", background: PK, color: "#fff", border: "none", borderRadius: 5, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}>저장</button>
+      <button onMouseDown={e => e.preventDefault()} onClick={cancel} style={{ fontSize: 10.5, background: "none", border: "none", color: "#888", cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}>취소</button>
+    </span>
   );
 }
 
@@ -29141,7 +29173,7 @@ function GrowthLineChart({ goals, dates, getTimeline, memoDots = null, picks = n
   );
 }
 
-function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel, lead = null }) {   // ★ [2차 8번] 인쇄 본문에서만 '기타 목표' 제목을 바꿔 받는다
+function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel, lead = null, onRenameTask = null }) {   // ★ [이름 확인] onRenameTask는 보고서 탭 화면에서만 넘긴다 — 인쇄본에는 넘기지 않아 글자 그대로 나온다   // ★ [2차 8번] 인쇄 본문에서만 '기타 목표' 제목을 바꿔 받는다
   if (!stos || stos.length === 0) return null;
   // ★ [101-1] 이 목표의 데이터 기간 안에서 담당 치료사가 바뀐 기록.
   //    첫 기록일 이전·마지막 기록일 이후의 변경은 그래프 안에 들어오지 않으므로 표시하지 않는다.
@@ -29627,7 +29659,7 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel, lead
                             return s.listBoundaries.map((b, bi) => {
                             const sc = stageColorOf(b.taskListNum != null ? b.taskListNum : bi + 1);
                             return (
-                            <div key={bi} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: bi < s.listBoundaries.length - 1 ? 5 : 0 }}>
+                            <div key={b.taskId || bi} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: bi < s.listBoundaries.length - 1 ? 5 : 0 }}>
                               <span style={{
                                 display: "inline-block",
                                 flexShrink: 0,
@@ -29651,7 +29683,9 @@ function GoalDashboard({ stos, therapistChanges, goalHandovers, otherLabel, lead
                                 wordBreak: "keep-all",
                                 overflowWrap: "break-word"
                               }}>
-                                {b.taskName}
+                                {onRenameTask && b.taskId
+                                  ? <TaskNameInlineEdit name={b.taskName} onSave={(v) => onRenameTask(s.id, b.taskId, v)} />
+                                  : b.taskName}
                                 {/* ★ [신규] 중단된 단계에만 표시 — 색만으로는 보호자가 중단인지 알 수 없다. */}
                                 {b.taskListGroup === "paused" && (
                                   <span style={{
